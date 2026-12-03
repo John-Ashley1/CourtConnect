@@ -46,6 +46,26 @@ create table if not exists join_request (
 );
 create index if not exists idx_join_request_player on join_request(player_id);
 
+-- FR-043: the court a game is at (when the host picked one of CourtConnect's courts), so joined players get directions.
+alter table open_game add column if not exists court_id bigint references court(id);
+-- Link games posted before this column existed, using their "Facility · Court" label.
+update open_game g set court_id = c.id
+from court c join facility f on f.id = c.facility_id
+where g.court_id is null and c.removed = false and g.location = f.name || ' · ' || c.court_name;
+-- Older databases: replace leftover status checks from the first schema with the ones the app uses.
+do $$ declare r record; begin
+  for r in select conrelid::regclass as tbl, conname from pg_constraint
+           where conrelid in ('public.join_request'::regclass, 'public.open_game'::regclass)
+             and contype = 'c' and pg_get_constraintdef(oid) ilike '%status%'
+             and conname not in ('ck_join_request_status', 'ck_open_game_status') loop
+    execute format('alter table %s drop constraint %I', r.tbl, r.conname);
+  end loop;
+end $$;
+do $$ begin alter table join_request add constraint ck_join_request_status check (status in ('PENDING','APPROVED','DECLINED'));
+exception when duplicate_object then null; end $$;
+do $$ begin alter table open_game add constraint ck_open_game_status check (status in ('OPEN','FULL','CLOSED'));
+exception when duplicate_object then null; end $$;
+
 -- ---------------------------------------------------------------------------------------------
 -- Module 5 · FR-048 – FR-058 Notifications
 -- FR-055: each browser's Firebase Cloud Messaging token, saved when the user allows notifications

@@ -35,6 +35,8 @@ public class GameService {
     @NotNull(message="Choose a date and start time.") Instant gameSchedule,
     @NotNull(message="Choose how long you'll play.") @Min(value=30, message="Play for at least 30 minutes.") @Max(value=480, message="Keep it to 8 hours or less.") Integer durationMinutes,
     @NotBlank(message="Choose where you'll play.") @Size(max=160, message="Keep the location under 160 characters.") String location,
+    /** Optional: one of CourtConnect's courts. Then the location label and directions come from that court's facility. */
+    Long courtId,
     @NotNull(message="Enter a number from 2 to 30.") @Min(value=2, message="Enter a number from 2 to 30.") @Max(value=30, message="Enter a number from 2 to 30.") Integer maxPlayers,
     String skillLevel) {}
 
@@ -49,11 +51,21 @@ public class GameService {
     static RequestDto of(JoinRequest r){ return new RequestDto(r.getId(), r.getStatus().name(), r.getRequestedAt(), r.getRespondedAt(), PlayerDto.of(r.getPlayer())); }
   }
 
+  /** Where the game is, for directions: the facility of the court the host picked (null for "Other location" games). */
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record PlaceDto(Long courtId, String facilityName, String address, double latitude, double longitude) {
+    static PlaceDto of(Court c){
+      if (c == null) return null;
+      Facility f = c.getFacility();
+      return new PlaceDto(c.getId(), f.getName(), f.getAddress(), f.getLatitude(), f.getLongitude());
+    }
+  }
+
   /** my_request: the signed-in player's request (browse); join_requests: all requests (host's own games only). */
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class) @JsonInclude(JsonInclude.Include.ALWAYS)
   public record GameDto(Long gameId, String title, String sportType, Instant gameSchedule, int durationMinutes, String location,
                         int maxPlayers, int playersJoined, String skillLevel, String status, boolean started, PlayerDto creator,
-                        RequestDto myRequest, List<RequestDto> joinRequests) {}
+                        RequestDto myRequest, List<RequestDto> joinRequests, PlaceDto place) {}
 
   /** A request the signed-in player sent, with its game. */
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -61,9 +73,9 @@ public class GameService {
 
   // ---------- service ----------
   private final OpenGameRepository games; private final JoinRequestRepository requests;
-  private final NotificationService notifications; private final AppClock clock;
-  public GameService(OpenGameRepository games, JoinRequestRepository requests, NotificationService notifications, AppClock clock){
-    this.games = games; this.requests = requests; this.notifications = notifications; this.clock = clock; }
+  private final NotificationService notifications; private final AppClock clock; private final CourtService courts;
+  public GameService(OpenGameRepository games, JoinRequestRepository requests, NotificationService notifications, AppClock clock, CourtService courts){
+    this.games = games; this.requests = requests; this.notifications = notifications; this.clock = clock; this.courts = courts; }
 
   /** FR-041, FR-042, FR-047. */
   @Transactional
@@ -77,9 +89,18 @@ public class GameService {
     if (!r.gameSchedule().isAfter(now)) throw new ApiException(HttpStatus.BAD_REQUEST, "game_schedule", "That start time has already passed. Pick a later time.");
     if (r.gameSchedule().isAfter(now.plus(Duration.ofDays(MAX_DAYS_AHEAD))))
       throw new ApiException(HttpStatus.BAD_REQUEST, "game_schedule", "Games can be posted up to " + MAX_DAYS_AHEAD + " days ahead.");
+    Court court = null;
+    String location = r.location().trim();
+    if (r.courtId() != null) {
+      court = courts.active(r.courtId());   // 404 if the court doesn't exist or was removed
+      if (!court.getSportType().equalsIgnoreCase(sport))
+        throw new ApiException(HttpStatus.BAD_REQUEST, "location", "That court is for " + court.getSportType() + ". Pick a " + sport + " court or another location.");
+      location = court.getFacility().getName() + " · " + court.getCourtName();
+    }
     OpenGame g = new OpenGame();
+    g.setCourt(court);
     g.setCreator(host); g.setTitle(r.title().trim()); g.setSportType(sport); g.setGameSchedule(r.gameSchedule());
-    g.setDurationMinutes(r.durationMinutes()); g.setLocation(r.location().trim()); g.setMaxPlayers(r.maxPlayers()); g.setSkillLevel(skill);
+    g.setDurationMinutes(r.durationMinutes()); g.setLocation(location); g.setMaxPlayers(r.maxPlayers()); g.setSkillLevel(skill);
     games.save(g);
     return hostView(g, List.of());
   }
@@ -196,7 +217,7 @@ public class GameService {
   private GameDto view(OpenGame g, int approved, JoinRequest mine, List<RequestDto> all){
     return new GameDto(g.getId(), g.getTitle(), g.getSportType(), g.getGameSchedule(), g.getDurationMinutes(), g.getLocation(),
       g.getMaxPlayers(), 1 + approved, g.getSkillLevel(), g.getStatus().name(), !g.getGameSchedule().isAfter(clock.now()),
-      PlayerDto.of(g.getCreator()), mine == null ? null : RequestDto.of(mine), all);
+      PlayerDto.of(g.getCreator()), mine == null ? null : RequestDto.of(mine), all, PlaceDto.of(g.getCourt()));
   }
 
   private Map<Long, Integer> approvedCounts(List<OpenGame> list){

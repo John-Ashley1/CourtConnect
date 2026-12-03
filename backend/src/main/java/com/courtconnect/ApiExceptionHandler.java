@@ -93,6 +93,8 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(DataIntegrityViolationException.class)   // e.g. two requests racing for the same email
   public ResponseEntity<Map<String,Object>> conflict(DataIntegrityViolationException e, HttpServletRequest req){
+    // The user sees a generic message; the database's own reason (constraint name, column) goes to the log.
+    log.warn("Database refused a change on {} {}: {}", req.getMethod(), req.getRequestURI(), e.getMostSpecificCause().getMessage());
     return respond(HttpStatus.CONFLICT, "That change conflicts with existing data. Please try again.", req, null);
   }
 

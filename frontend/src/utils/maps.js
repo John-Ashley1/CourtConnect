@@ -14,3 +14,8 @@ export function distanceKm(a, b) {
 /** FR-034: Google Maps directions to a facility, opened in a new tab (uses the player's own location there). */
 export const directionsUrl = ({ latitude, longitude }) =>
   `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`
+
+/** Directions to an open game: its court's facility when it has one, otherwise Google Maps searches the typed location. */
+export const gameDirectionsUrl = (g) => (g.place
+  ? directionsUrl(g.place)
+  : `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(g.location)}`)

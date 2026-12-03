@@ -24,7 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest @AutoConfigureMockMvc
 class GameTest {
   @Autowired MockMvc mvc; @Autowired ObjectMapper json; @Autowired UserRepository users; @Autowired PasswordEncoder encoder;
-  @Autowired JwtService jwt; @Autowired OpenGameRepository games;
+  @Autowired JwtService jwt; @Autowired OpenGameRepository games; @Autowired FacilityRepository facilities; @Autowired CourtRepository courts;
 
   String host, p2, p3, p4, admin, hostName, p2Name; String sport;
 
@@ -71,6 +71,32 @@ class GameTest {
     call("POST", "/api/games", admin, game("Admin game", 4, inDays(2))).andExpect(status().isForbidden());
     call("GET", "/api/games", admin, null).andExpect(status().isForbidden());
     mvc.perform(get("/api/games")).andExpect(status().isUnauthorized());
+  }
+
+  /** A game at one of CourtConnect's courts carries that facility's position, so joined players get directions. */
+  @Test void gameAtACourtHasAPlaceForDirections() throws Exception {
+    User fa = user("gf-" + UUID.randomUUID().toString().substring(0, 6), Role.FACILITY_ADMIN);
+    Facility f = new Facility(); f.setAdmin(fa); f.setName("Lahug Hub"); f.setPhone("09171234567"); f.setCity("Cebu City");
+    f.setAddress("Gorordo Ave, Cebu City"); f.setLatitude(10.3302); f.setLongitude(123.8978); facilities.save(f);
+    Court c = new Court(); c.setFacility(f); c.setCourtName("Court 1"); c.setSportType("Volleyball"); c.setRentalRate(new java.math.BigDecimal("300")); courts.save(c);
+
+    Map<String, Object> m = game("At a court", 6, inDays(2));
+    m.put("court_id", c.getId()); m.put("location", "anything the browser sent");
+    JsonNode g = body(call("POST", "/api/games", host, m).andExpect(status().isCreated()));
+    assertThat(g.get("location").asText()).isEqualTo("Lahug Hub · Court 1");   // label comes from the court, not the browser
+    assertThat(g.get("place").get("latitude").asDouble()).isEqualTo(10.3302);
+    assertThat(g.get("place").get("longitude").asDouble()).isEqualTo(123.8978);
+    assertThat(g.get("place").get("address").asText()).isEqualTo("Gorordo Ave, Cebu City");
+    // Joined players see the place too
+    long id = g.get("game_id").asLong();
+    assertThat(find(body(call("GET", "/api/games", p2, null)), id).get("place").get("facility_name").asText()).isEqualTo("Lahug Hub");
+
+    // A court for another sport is refused; an unknown court is 404; "Other location" games have no place
+    Map<String, Object> wrongSport = game("Wrong", 6, inDays(2)); wrongSport.put("sport_type", "Tennis"); wrongSport.put("court_id", c.getId());
+    call("POST", "/api/games", host, wrongSport).andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.location").exists());
+    Map<String, Object> unknown = game("Unknown", 6, inDays(2)); unknown.put("court_id", 999999999L);
+    call("POST", "/api/games", host, unknown).andExpect(status().isNotFound());
+    assertThat(body(call("POST", "/api/games", host, game("Elsewhere", 6, inDays(2)))).get("place").isNull()).isTrue();
   }
 
   @Test void browseJoinApproveDeclineAndFull() throws Exception {

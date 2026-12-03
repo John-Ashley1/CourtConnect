@@ -40,3 +40,7 @@ dist/
 ### Secrets ###
 .env
 .env.*
+
+# Firebase service-account keys (private) - keep them outside the project
+*firebase-adminsdk*.json
+serviceAccountKey*.json

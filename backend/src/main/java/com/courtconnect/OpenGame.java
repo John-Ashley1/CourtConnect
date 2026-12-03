@@ -19,6 +19,8 @@ public class OpenGame {
   @Column(name="game_schedule", nullable=false) private Instant gameSchedule;
   @Column(name="duration_minutes", nullable=false) private int durationMinutes;
   @Column(nullable=false, length=160) private String location;
+  /** The court the game is at, when the host picked one of CourtConnect's courts (null for "Other location"). Gives players directions. */
+  @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="court_id") private Court court;
   /** Players needed, including the host (FR-042). */
   @Column(name="max_players", nullable=false) private int maxPlayers;
   /** FR-047: Any level, Beginner, Intermediate, Advanced. */
@@ -34,6 +36,7 @@ public class OpenGame {
   public Instant getGameSchedule(){ return gameSchedule; } public void setGameSchedule(Instant v){ gameSchedule=v; }
   public int getDurationMinutes(){ return durationMinutes; } public void setDurationMinutes(int v){ durationMinutes=v; }
   public String getLocation(){ return location; } public void setLocation(String v){ location=v; }
+  public Court getCourt(){ return court; } public void setCourt(Court v){ court=v; }
   public int getMaxPlayers(){ return maxPlayers; } public void setMaxPlayers(int v){ maxPlayers=v; }
   public String getSkillLevel(){ return skillLevel; } public void setSkillLevel(String v){ skillLevel=v; }
   public Status getStatus(){ return status; } public void setStatus(Status v){ status=v; }

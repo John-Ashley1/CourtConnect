@@ -99,7 +99,7 @@ function PostGameForm({ courts, booking }) {
       const g = await createGame({
         title: f.title.trim(), sport_type: f.sport,
         game_schedule: new Date(`${f.date}T${String(f.start).padStart(2, '0')}:00:00`).toISOString(),
-        duration_minutes: (+f.end - +f.start) * 60, location, max_players: need, skill_level: f.skill,
+        duration_minutes: (+f.end - +f.start) * 60, location, court_id: court ? Number(court.value) : null, max_players: need, skill_level: f.skill,
       })
       setDone(g)
       setF(EMPTY)

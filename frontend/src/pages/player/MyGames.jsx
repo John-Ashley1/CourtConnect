@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { gameDirectionsUrl } from '../../utils/maps'
 import { useAsync } from '../../hooks/useAsync'
 import { closeGame, listMyHostedGames, listMyJoinRequests, respondToRequest } from '../../services/gameService'
 import { initials } from '../../roles'
@@ -78,6 +79,7 @@ export default function MyGames() {
                       <p className="muted xsmall">{fmtGameWhen(r.game.game_schedule, r.game.duration_minutes)} · {r.game.location.split(' · ')[0]} · Host {r.game.creator.full_name}</p>
                     </div>
                     <StatusBadge kind="join" status={r.status} />
+                    {r.status === 'APPROVED' && <Button variant="sec" size="sm" icon="map" href={gameDirectionsUrl(r.game)} aria-label={`Directions to ${r.game.title}`}>Directions</Button>}
                   </div>
                 ))}
               </Card>
@@ -118,7 +120,10 @@ function HostedGame({ g, busy, onApprove, onDecline, onClose }) {
           <h2 className="mt-8 h-lg">{g.title}</h2>
           <p className="muted small mt-4">{fmtGameWhen(g.game_schedule, g.duration_minutes)} · {g.location} · Skill: {g.skill_level}</p>
         </div>
-        {!locked && <Button variant="sec" onClick={onClose}>Close game</Button>}
+        <div className="row-wrap">
+          <Button variant="sec" icon="map" href={gameDirectionsUrl(g)}>Directions</Button>
+          {!locked && <Button variant="sec" onClick={onClose}>Close game</Button>}
+        </div>
       </div>
       <div className="mt-14 w-420">
         <div className="row-between small b mb-6"><span>{g.players_joined} of {g.max_players} players</span><span className="muted">{left > 0 ? `${left} ${left === 1 ? 'spot' : 'spots'} left` : 'No spots left'}</span></div>

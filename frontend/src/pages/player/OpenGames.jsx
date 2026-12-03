@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { gameDirectionsUrl } from '../../utils/maps'
 import { SPORTS } from '../../constants/status'
 import { useAsync } from '../../hooks/useAsync'
 import { listOpenGames, requestToJoin } from '../../services/gameService'
@@ -92,7 +93,10 @@ export function GameCard({ g, onJoin, preview }) {
       </div>
       {!preview && (
         req === 'PENDING' ? <p className="badge b-pend req-note">Request sent · waiting for host</p>
-          : req === 'APPROVED' ? <p className="badge b-ok req-note">You’re in this game</p>
+          : req === 'APPROVED' ? <div className="row-wrap">
+              <p className="badge b-ok req-note">You’re in this game</p>
+              <Button variant="sec" size="sm" icon="map" href={gameDirectionsUrl(g)}>Directions</Button>
+            </div>
           : req === 'DECLINED' ? <p className="badge b-bad req-note">Your request was declined</p>
           : g.status === 'OPEN' ? <Button onClick={onJoin}>Request to join</Button>
           : <Button variant="sec" disabled>{g.status === 'FULL' ? 'Game is full' : 'Game is closed'}</Button>

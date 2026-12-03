@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { ROLES, findNavItem, initials } from '../roles'
@@ -16,9 +16,10 @@ let lastPath = null
  *
  * Breadcrumbs come from the sidebar: Home › Group › Page. On a detail page (e.g. /player/courts/5)
  * the parent item becomes a link and the page title is added at the end, unless `crumbs` is passed.
- * On phones the sidebar stacks above the content and opens with the menu button.
+ * Desktop (≥ 1024px): the top bar and sidebar stay in place, only the page scrolls. Tablet/phone: the sidebar
+ * is a slide-in menu opened by the menu button; it closes on a link click, Esc, or a tap outside it.
  */
-export default function AppLayout({ title, description, actions, crumbs, narrow, children }) {
+export default function AppLayout({ title, titleAside, description, actions, crumbs, narrow, className = '', children }) {
   const { user, logout } = useAuth()
   const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -33,6 +34,18 @@ export default function AppLayout({ title, description, actions, crumbs, narrow,
     lastPath = pathname
   }, [pathname])
   useEffect(() => { document.title = title ? `${title} · CourtConnect` : 'CourtConnect' }, [title])
+
+  // Tablet/phone slide-in menu: Esc closes it and returns focus to the menu button; opening moves focus into it.
+  const menuBtn = useRef(null)
+  const sideRef = useRef(null)
+  const closeMenu = () => setMenuOpen(false)
+  useEffect(() => {
+    if (!menuOpen) return
+    sideRef.current?.querySelector('.side-link.on, .side-link')?.focus({ preventScroll: true })
+    const onKey = (e) => { if (e.key === 'Escape') { setMenuOpen(false); menuBtn.current?.focus() } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   const trail = crumbs ?? defaultCrumbs(cfg, match, pathname, title)
   const notifPath = cfg.groups.flatMap((g) => g.items).find((i) => i.icon === 'bell')?.path
@@ -49,7 +62,7 @@ export default function AppLayout({ title, description, actions, crumbs, narrow,
     <div className="shell">
       <a className="skip-link" href="#main">Skip to main content</a>
       <header className="topbar">
-        <button type="button" className="iconbtn menu-btn" aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+        <button ref={menuBtn} type="button" className="iconbtn menu-btn" aria-label={menuOpen ? 'Close menu' : 'Open menu'}
           aria-expanded={menuOpen} aria-controls="side-nav" onClick={() => setMenuOpen((o) => !o)}>
           <Icon name={menuOpen ? 'close' : 'menu'} size={22} />
         </button>
@@ -72,14 +85,17 @@ export default function AppLayout({ title, description, actions, crumbs, narrow,
       </header>
 
       <div className="shell-body">
-        <nav id="side-nav" className={'side' + (menuOpen ? ' open' : '')} aria-label={`${cfg.label} menu`}>
+        {/* Tablet/phone only (CSS): tapping outside the open menu closes it. */}
+        <div className={'side-backdrop' + (menuOpen ? ' open' : '')} aria-hidden="true" onClick={closeMenu} />
+        <nav id="side-nav" ref={sideRef} className={'side' + (menuOpen ? ' open' : '')} aria-label={`${cfg.label} menu`}>
           {cfg.groups.map((group) => (
             <div key={group.title}>
               <p className="side-group">{group.title}</p>
               {group.items.map((item) => {
                 const on = match?.item === item
                 return (
-                  <Link key={item.path} to={item.path} className={'side-link' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}>
+                  <Link key={item.path} to={item.path} className={'side-link' + (on ? ' on' : '')} aria-current={on ? 'page' : undefined}
+                    onClick={closeMenu}>
                     <Icon name={item.icon} size={19} /><span>{item.label}</span>
                   </Link>
                 )
@@ -88,7 +104,7 @@ export default function AppLayout({ title, description, actions, crumbs, narrow,
           ))}
         </nav>
 
-        <main id="main" tabIndex={-1} className={'page' + (narrow ? ' page-narrow' : '')}>
+        <main id="main" tabIndex={-1} className={'page' + (narrow ? ' page-narrow' : '') + (className ? ' ' + className : '')}>
           <nav aria-label="Breadcrumb" className="crumbs">
             <ol>
               {trail.map((c, i) => {
@@ -102,8 +118,8 @@ export default function AppLayout({ title, description, actions, crumbs, narrow,
             </ol>
           </nav>
           <div className="page-head">
-            <div>
-              <h1>{title}</h1>
+            <div className="min0">
+              {titleAside ? <div className="page-title-row"><h1>{title}</h1>{titleAside}</div> : <h1>{title}</h1>}
               {description && <p>{description}</p>}
             </div>
             {actions && <div className="page-actions">{actions}</div>}

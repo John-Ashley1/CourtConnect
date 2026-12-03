@@ -14,10 +14,13 @@ export const STATUS = {
     CANCELLED: { label: 'Cancelled', tone: 'bad' },
     EXPIRED: { label: 'Expired', tone: 'mute' },
   },
+  // Refunds are manual (SRS FR-075): a cancelled paid booking is Refund due until the facility marks it Refunded.
   payment: {
     PENDING: { label: 'Pending', tone: 'pend' },
     PAID: { label: 'Paid', tone: 'ok' },
     FAILED: { label: 'Failed', tone: 'bad' },
+    REFUND_DUE: { label: 'Refund due', tone: 'org' },
+    REFUNDED: { label: 'Refunded', tone: 'mute' },
   },
   join: {
     PENDING: { label: 'Pending', tone: 'pend' },

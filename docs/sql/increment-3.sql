@@ -15,8 +15,7 @@ create table if not exists facility (
   created_at  timestamptz not null default now()
 );
 create index if not exists idx_facility_admin on facility(admin_id);
--- An earlier draft of this script had a "geocoded" column; it is no longer used.
-alter table facility drop column if exists geocoded;
+-- facility.geocoded (approximate location flag) is added in docs/sql/final.sql (module 2).
 
 -- FR-008 / FR-009 / FR-011 · Courts; slot length and unpaid-hold time are per court
 create table if not exists court (
@@ -84,19 +83,51 @@ do $$ begin
   alter table time_slot add constraint ck_time_slot_holder check ((status in ('PENDING','BOOKED')) = (booking_id is not null));
 exception when duplicate_object then null; end $$;
 
--- FR-022 – FR-025 (optional this increment) · PayMongo payments; the newest row is the booking's payment
+-- SRS FR-021 – FR-027 · Online payments through Xendit (test mode); the newest row is the booking's payment.
+-- Refunds are not automatic (SRS FR-075): a paid booking that is cancelled becomes REFUND_DUE, and the facility
+-- administrator marks it REFUNDED after returning the money.
 create table if not exists payment (
   id                   bigserial primary key,
   booking_id           bigint not null references booking(id),
-  paymongo_reference   varchar(100) unique,           -- checkout session id (cs_…)
-  paymongo_payment_id  varchar(100),                  -- payment id (pay_…) once paid
-  method               varchar(30) not null,          -- GCash, Maya, Credit / debit card, GrabPay
+  provider             varchar(20),                   -- XENDIT (rows from before Xendit: PAYMONGO)
+  provider_reference   varchar(100) unique,           -- Xendit invoice id
+  provider_payment_id  varchar(100),                  -- Xendit payment id once paid
+  method               varchar(30) not null,          -- GCash, Maya, Card ("Xendit" until the player picks one)
   amount               numeric(10,2) not null,
-  status               varchar(10) not null,          -- PENDING, PAID, FAILED
+  status               varchar(10) not null,          -- PENDING, PAID, FAILED, REFUND_DUE, REFUNDED
   paid_at              timestamptz,
+  refunded_at          timestamptz,                   -- when the facility marked the refund as returned
+  refunded_by          bigint references app_user(id),-- the facility administrator who marked it
   created_at           timestamptz not null default now()
 );
 create index if not exists idx_payment_booking on payment(booking_id);
+
+-- Existing databases (created before Xendit / refunds): rename the PayMongo columns, add the new ones.
+-- The backend does the same on startup (PaymentColumnsMigration).
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_name = 'payment' and column_name = 'paymongo_reference') then
+    alter table payment rename column paymongo_reference to provider_reference;
+  end if;
+  if exists (select 1 from information_schema.columns where table_name = 'payment' and column_name = 'paymongo_payment_id') then
+    alter table payment rename column paymongo_payment_id to provider_payment_id;
+  end if;
+  if not exists (select 1 from information_schema.columns where table_name = 'payment' and column_name = 'provider') then
+    alter table payment add column provider varchar(20);
+    update payment set provider = 'PAYMONGO';
+  end if;
+end $$;
+alter table payment add column if not exists refunded_at timestamptz;
+alter table payment add column if not exists refunded_by bigint references app_user(id);
+
+-- Allowed payment statuses (replaces an older check that listed only PENDING, PAID, FAILED)
+do $$ declare c record; begin
+  for c in select conname from pg_constraint
+           where conrelid = 'payment'::regclass and contype = 'c'
+             and pg_get_constraintdef(oid) like '%status%' and pg_get_constraintdef(oid) not like '%REFUND_DUE%' loop
+    execute format('alter table payment drop constraint %I', c.conname);
+  end loop;
+  alter table payment add constraint ck_payment_status check (status in ('PENDING','PAID','FAILED','REFUND_DUE','REFUNDED'));
+exception when duplicate_object then null; end $$;
 
 -- In-app notifications for booking changes (push delivery comes in a later increment)
 create table if not exists notification (

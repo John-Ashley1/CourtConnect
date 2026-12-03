@@ -14,7 +14,10 @@ import { SkeletonPage } from '../../components/Skeleton'
 import Tabs, { TabPanel } from '../../components/Tabs'
 import { useToast } from '../../components/Toast'
 
-/** player-my-games: games I host (approve/decline, close) and join requests I've sent. */
+/**
+ * player-my-games (FR-045, FR-046): games I host – approve or decline join requests, close the game – and the requests
+ * I've sent. Games that have started can't be changed any more (the server refuses too).
+ */
 export default function MyGames() {
   const toast = useToast()
   const [tab, setTab] = useState('host')
@@ -105,16 +108,17 @@ const lowerRelative = (s) => (s === 'Yesterday' || s === 'Just now' ? s.toLowerC
 function HostedGame({ g, busy, onApprove, onDecline, onClose }) {
   const full = g.players_joined >= g.max_players
   const closed = g.status === 'CLOSED'
+  const locked = closed || g.started
   const left = g.max_players - g.players_joined
   return (
     <Card>
       <div className="row-between wrap">
         <div>
-          <div className="row-wrap gap-8"><Badge tone="info">{g.sport_type}</Badge><StatusBadge kind="game" status={g.status} /></div>
+          <div className="row-wrap gap-8"><Badge tone="info">{g.sport_type}</Badge><StatusBadge kind="game" status={g.status} />{g.started && <Badge tone="mute">Started</Badge>}</div>
           <h2 className="mt-8 h-lg">{g.title}</h2>
           <p className="muted small mt-4">{fmtGameWhen(g.game_schedule, g.duration_minutes)} · {g.location} · Skill: {g.skill_level}</p>
         </div>
-        {!closed && <Button variant="sec" onClick={onClose}>Close game</Button>}
+        {!locked && <Button variant="sec" onClick={onClose}>Close game</Button>}
       </div>
       <div className="mt-14 w-420">
         <div className="row-between small b mb-6"><span>{g.players_joined} of {g.max_players} players</span><span className="muted">{left > 0 ? `${left} ${left === 1 ? 'spot' : 'spots'} left` : 'No spots left'}</span></div>
@@ -129,7 +133,7 @@ function HostedGame({ g, busy, onApprove, onDecline, onClose }) {
           <span className="avatar avatar-soft" aria-hidden="true">{initials(r.player.full_name.replace(/[[\]]/g, ''))}</span>
           <div className="grow"><b>{r.player.full_name}</b><p className="muted xsmall">Requested {lowerRelative(timeAgo(r.requested_at))}</p></div>
           <StatusBadge kind="join" status={r.status} />
-          {r.status === 'PENDING' && !closed && (
+          {r.status === 'PENDING' && !locked && (
             <div className="row-wrap gap-6">
               <Button size="sm" disabled={full || busy} onClick={() => onApprove(r)} aria-label={`Approve ${r.player.full_name}`}>Approve</Button>
               <Button size="sm" variant="sec" disabled={busy} onClick={() => onDecline(r)} aria-label={`Decline ${r.player.full_name}`}>Decline</Button>
@@ -137,7 +141,8 @@ function HostedGame({ g, busy, onApprove, onDecline, onClose }) {
           )}
         </div>
       ))}
-      {full && !closed && <p className="hint">The game is full. Approving more players isn’t possible unless someone leaves.</p>}
+      {full && !locked && <p className="hint">The game is full. Approving more players isn’t possible unless someone leaves.</p>}
+      {g.started && !closed && <p className="hint">This game has started, so requests can’t be answered any more.</p>}
     </Card>
   )
 }

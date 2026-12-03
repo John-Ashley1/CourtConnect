@@ -15,7 +15,11 @@ import { useToast } from '../../components/Toast'
 
 const EMPTY = { name: '', phone: '', address: '', city: '' }
 
-/** facility-facilities: register a facility, edit details, see map position. */
+/**
+ * facility-facilities: register a facility, edit details, see its map position (FR-007, FR-010). The address is looked
+ * up on OpenStreetMap when it's saved; if it isn't found the facility is still saved at an approximate position
+ * (geocoded = false) and marked "Location is approximate" until the address is corrected.
+ */
 export default function Facilities() {
   const toast = useToast()
   const q = useAsync(() => listMyFacilities(), [])
@@ -46,7 +50,8 @@ export default function Facilities() {
     try {
       const saved = form === 'new' ? await createFacility(f) : await updateFacility(form, f)
       q.setData((xs) => (form === 'new' ? [...xs, saved] : xs.map((x) => (x.facility_id === saved.facility_id ? saved : x))))
-      toast(form === 'new' ? `${saved.name} registered.` : 'Facility updated.')
+      if (saved.geocoded === false) toast(`${saved.name} saved. Location is approximate. Check the address.`, 'err')
+      else toast(form === 'new' ? `${saved.name} registered. Its map position was found from the address.` : 'Facility updated.')
       setForm(null)
     } catch (ex) {
       if (Object.keys(ex.fieldErrors ?? {}).length) setErr(ex.fieldErrors)
@@ -68,7 +73,7 @@ export default function Facilities() {
             <Input id="fa-city" label="City / municipality" placeholder="e.g. Cebu City" value={f.city} onChange={set('city')} error={err.city} />
           </div>
           <div className="banner bn-info"><Icon name="map" />
-            <span>Include the street and barangay so players are shown the right place. If the map can’t find the address, the facility isn’t saved and you can correct it.</span>
+            <span>Include the street and barangay so players are shown the right place. If OpenStreetMap can’t find the address, the facility is still saved at an approximate position and marked “Location is approximate” until you correct it.</span>
           </div>
           <div className="row-wrap">
             <Button type="submit" busy={busy}>{busy ? 'Saving…' : form === 'new' ? 'Register facility' : 'Save changes'}</Button>
@@ -86,12 +91,15 @@ export default function Facilities() {
           <div className="card-grid">
             {facilities.map((x) => (
               <article key={x.facility_id} className="card fac-card">
-                <MapView height={150} label={`Map showing ${x.name}`} selectedId={x.facility_id}
-                  markers={[{ id: x.facility_id, label: x.name, latitude: x.latitude, longitude: x.longitude }]} />
+                <MapView height={160} interactive={false} label={`Map showing ${x.name}`}
+                  markers={[{ id: x.facility_id, label: x.name, latitude: x.latitude, longitude: x.longitude, approximate: x.geocoded === false }]} />
                 <div className="row-between">
                   <div className="min0"><h2>{x.name}</h2><p className="muted small">{x.address}</p></div>
-                  <Badge tone="ok">Active</Badge>
+                  {x.geocoded === false ? <Badge tone="org">Location is approximate</Badge> : <Badge tone="ok">Active</Badge>}
                 </div>
+                {x.geocoded === false && (
+                  <p className="banner bn-warn small"><Icon name="alert" /><span>Location is approximate. Check the address: OpenStreetMap couldn’t find it, so players see this facility near the city centre.</span></p>
+                )}
                 <p className="small">{x.court_count} {x.court_count === 1 ? 'court' : 'courts'} · Contact {x.phone}</p>
                 <p className="muted xsmall">Map coordinates: {x.latitude.toFixed(4)}, {x.longitude.toFixed(4)}</p>
                 <div className="row-wrap">

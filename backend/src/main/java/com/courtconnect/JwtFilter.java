@@ -23,6 +23,7 @@ public class JwtFilter extends OncePerRequestFilter {
         Integer ver = c.get("ver", Integer.class);
         users.findById(id)
           .filter(u -> ver != null && ver == u.getTokenVersion())   // stale after password change/reset
+          .filter(User::isActive)                                    // FR-006: deactivated accounts can't use old sessions
           .ifPresent(u -> SecurityContextHolder.getContext().setAuthentication(
             new UsernamePasswordAuthenticationToken(u, null, List.of(new SimpleGrantedAuthority("ROLE_" + u.getRole())))));
       } catch (JwtException | IllegalArgumentException ignored) {}   // invalid/expired → stays anonymous → 401

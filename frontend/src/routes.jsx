@@ -13,6 +13,7 @@ const CourtDetails = lazy(() => import('./pages/player/CourtDetails'))
 const Checkout = lazy(() => import('./pages/player/Checkout'))
 const BookingConfirmed = lazy(() => import('./pages/player/BookingConfirmed'))
 const MyBookings = lazy(() => import('./pages/player/MyBookings'))
+const Payments = lazy(() => import('./pages/player/Payments'))
 const OpenGames = lazy(() => import('./pages/player/OpenGames'))
 const PostGame = lazy(() => import('./pages/player/PostGame'))
 const MyGames = lazy(() => import('./pages/player/MyGames'))
@@ -36,6 +37,7 @@ export const ROLE_ROUTES = {
     { path: 'checkout/:bookingId', Page: Checkout },       // player-checkout
     { path: 'bookings/:bookingId/confirmed', Page: BookingConfirmed }, // player-booking-confirmed
     { path: 'bookings', Page: MyBookings },                  // player-my-bookings
+    { path: 'payments', Page: Payments },                    // player-payments (FR-027)
     { path: 'games', Page: OpenGames },                     // player-open-games
     { path: 'games/new', Page: PostGame },                 // player-post-game
     { path: 'my-games', Page: MyGames },                  // player-my-games

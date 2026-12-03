@@ -23,6 +23,8 @@ public class AuthController {
   public AuthResponse login(@Valid @RequestBody LoginRequest r){
     User u = users.findByEmail(r.email().trim().toLowerCase()).filter(x -> encoder.matches(r.password(), x.getPasswordHash()))
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Incorrect email or password."));
+    // Checked after the password, so the answer doesn't reveal which emails are registered.
+    if (!u.isActive()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This account has been deactivated. Contact the CourtConnect administrator.");
     return new AuthResponse(jwt.generate(u), UserDto.of(u));
   }
   @GetMapping("/me") public UserDto me(@AuthenticationPrincipal User u){ return UserDto.of(u); }

@@ -26,10 +26,11 @@ public class PasswordResetService {
 
   private final UserRepository users; private final PasswordResetTokenRepository tokens;
   private final PasswordEncoder encoder; private final ResetLinkSender sender; private final String frontendUrl;
+  private final PushService push;
 
   public PasswordResetService(UserRepository users, PasswordResetTokenRepository tokens, PasswordEncoder encoder,
-                              ResetLinkSender sender, @Value("${app.frontend-url}") String frontendUrl){
-    this.users=users; this.tokens=tokens; this.encoder=encoder; this.sender=sender;
+                              ResetLinkSender sender, @Value("${app.frontend-url}") String frontendUrl, PushService push){
+    this.users=users; this.tokens=tokens; this.encoder=encoder; this.sender=sender; this.push=push;
     this.frontendUrl = frontendUrl.replaceAll("/+$", "");
   }
 
@@ -64,6 +65,7 @@ public class PasswordResetService {
     u.setPasswordHash(encoder.encode(newPassword));
     u.invalidateTokens();                                // signed out on every device
     users.save(u);
+    push.forgetAllDevices(u);                            // no more push notifications to those devices either
     tokens.expireAllFor(u, now);                         // this link (and any other) is now used
     return u.getRole();
   }

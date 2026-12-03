@@ -32,11 +32,41 @@ public class BookingService {
 
   private final BookingRepository bookings; private final TimeSlotRepository slots; private final PaymentRepository payments;
   private final CourtService courts; private final NotificationService notifications; private final AppClock clock;
+  private final BookingEventRepository events;
 
   public BookingService(BookingRepository bookings, TimeSlotRepository slots, PaymentRepository payments,
-                        CourtService courts, NotificationService notifications, AppClock clock){
+                        CourtService courts, NotificationService notifications, AppClock clock, BookingEventRepository events){
     this.bookings = bookings; this.slots = slots; this.payments = payments;
-    this.courts = courts; this.notifications = notifications; this.clock = clock;
+    this.courts = courts; this.notifications = notifications; this.clock = clock; this.events = events;
+  }
+
+  // ---------- FR-059: booking history ----------
+
+  /** Records a status change (or a note, when the status stays the same) in the booking's history. */
+  void record(Booking b, Booking.Status from, Booking.Status to, User actor, String actorRole, String note){
+    events.save(new BookingEvent(b, from, to, actor, actorRole, note));
+  }
+
+  /** One line of a booking's history. actor_name only for the facility's own view. */
+  @com.fasterxml.jackson.databind.annotation.JsonNaming(com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record EventDto(String fromStatus, String toStatus, String actorRole, String actorName, String note, java.time.Instant createdAt) {}
+
+  @Transactional(readOnly=true)
+  public List<EventDto> historyForPlayer(User player, Long id){
+    Booking b = mine(player, id);
+    return events.findByBookingOrderByCreatedAtAscIdAsc(b).stream().map(e -> eventDto(e, false)).toList();
+  }
+
+  @Transactional(readOnly=true)
+  public List<EventDto> historyForFacility(User admin, Long id){
+    Booking b = bookings.findById(id).filter(x -> x.getCourt().getFacility().getAdmin().getId().equals(admin.getId()))
+      .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Booking not found."));
+    return events.findByBookingOrderByCreatedAtAscIdAsc(b).stream().map(e -> eventDto(e, true)).toList();
+  }
+
+  private static EventDto eventDto(BookingEvent e, boolean names){
+    return new EventDto(e.getFromStatus() == null ? null : e.getFromStatus().name(), e.getToStatus().name(), e.getActorRole(),
+      names && e.getActor() != null ? e.getActor().getFullName() : null, e.getNote(), e.getCreatedAt());
   }
 
   // ---------- player ----------
@@ -75,6 +105,7 @@ public class BookingService {
     b.setQrCode(newReference());
     bookings.save(b);
     picked.forEach(s -> s.hold(b));
+    record(b, null, Booking.Status.PENDING, player, "PLAYER", "Booked; held for " + court.getPaymentHoldMinutes() + " minutes until paid or confirmed");
     return dto(b);
   }
 
@@ -87,9 +118,10 @@ public class BookingService {
   @Transactional
   public BookingDto cancelMine(User player, Long id){
     Booking b = lock(id, x -> x.getPlayer().getId().equals(player.getId()));
-    cancel(b, "PLAYER");
+    Optional<Payment> refund = cancel(b, "PLAYER", player);
     notifications.send(b.getCourt().getFacility().getAdmin(), Notification.Type.CANCELLED,
-      player.getFullName() + " cancelled booking " + b.getQrCode() + " (" + b.getCourt().getCourtName() + ", " + when(b) + "). The slot is available again.");
+      player.getFullName() + " cancelled booking " + b.getQrCode() + " (" + b.getCourt().getCourtName() + ", " + when(b) + "). The slot is available again."
+      + refund.map(p -> " They paid " + peso(p.getAmount()) + " online: return it to them, then mark it refunded in Booking records.").orElse(""));
     return dto(b);
   }
 
@@ -101,6 +133,22 @@ public class BookingService {
    */
   @Transactional(readOnly=true)
   public List<BookingDto> listForFacility(User admin, String q, String status, Long facilityId, String period){
+    return listForFacility(admin, q, status, facilityId, period, null);
+  }
+
+  /** payment: PAID | REFUND_DUE | REFUNDED | FAILED | PENDING | NONE (no payment shown), matching the Payment column. */
+  @Transactional(readOnly=true)
+  public List<BookingDto> listForFacility(User admin, String q, String status, Long facilityId, String period, String payment){
+    String pay = payment == null || payment.isBlank() ? null : payment.trim().toUpperCase();
+    if (pay != null && !pay.equals("NONE")) {
+      try { Payment.Status.valueOf(pay); } catch (IllegalArgumentException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "Unknown payment status: " + payment); }
+    }
+    List<BookingDto> all = listForFacilityAll(admin, q, status, facilityId, period);
+    if (pay == null) return all;
+    return all.stream().filter(d -> pay.equals("NONE") ? d.payment() == null : d.payment() != null && d.payment().status().equals(pay)).toList();
+  }
+
+  private List<BookingDto> listForFacilityAll(User admin, String q, String status, Long facilityId, String period){
     Booking.Status st = null;
     if (status != null && !status.isBlank()) {
       try { st = Booking.Status.valueOf(status.trim().toUpperCase()); }
@@ -142,6 +190,7 @@ public class BookingService {
       throw new ApiException(HttpStatus.CONFLICT, "Booking " + b.getQrCode() + " is already over, so it can't be confirmed.");
     slots.lockByBooking(b).forEach(TimeSlot::book);
     b.setStatus(Booking.Status.CONFIRMED);
+    record(b, Booking.Status.PENDING, Booking.Status.CONFIRMED, admin, "FACILITY_ADMIN", "Confirmed by the facility");
     notifications.send(b.getPlayer(), Notification.Type.BOOKING,
       b.getCourt().getFacility().getName() + " confirmed your booking " + b.getQrCode() + ": " + b.getCourt().getCourtName() + ", " + when(b)
       + ". Show its QR code when you arrive.");
@@ -151,10 +200,28 @@ public class BookingService {
   @Transactional
   public BookingDto cancelForFacility(User admin, Long id){
     Booking b = lock(id, x -> x.getCourt().getFacility().getAdmin().getId().equals(admin.getId()));
-    cancel(b, "FACILITY_ADMIN");
+    Optional<Payment> refund = cancel(b, "FACILITY_ADMIN", admin);
     notifications.send(b.getPlayer(), Notification.Type.CANCELLED,
-      b.getCourt().getFacility().getName() + " cancelled your booking " + b.getQrCode() + " (" + b.getCourt().getCourtName() + ", " + when(b)
-      + "). Contact the facility about any refund.");
+      b.getCourt().getFacility().getName() + " cancelled your booking " + b.getQrCode() + " (" + b.getCourt().getCourtName() + ", " + when(b) + "). "
+      + refund.map(p -> "The facility will return your " + peso(p.getAmount()) + " payment; refunds are handled by the facility, not automatically.")
+              .orElse("Contact the facility about any refund."));
+    return dto(b);
+  }
+
+  /**
+   * The facility administrator has returned a cancelled booking's payment (refunds are manual, SRS FR-075):
+   * REFUND_DUE → REFUNDED with the time and who marked it. Only that facility's administrator; can't be undone.
+   */
+  @Transactional
+  public BookingDto markRefunded(User admin, Long id){
+    Booking b = lock(id, x -> x.getCourt().getFacility().getAdmin().getId().equals(admin.getId()));
+    Payment p = payments.findFirstByBookingOrderByIdDesc(b).filter(x -> x.getStatus() == Payment.Status.REFUND_DUE)
+      .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "Booking " + b.getQrCode() + " has no refund due."));
+    p.markRefunded(admin, clock.now());
+    record(b, b.getStatus(), b.getStatus(), admin, "FACILITY_ADMIN", "Refund of " + peso(p.getAmount()) + " marked as returned");
+    notifications.send(b.getPlayer(), Notification.Type.PAYMENT,
+      b.getCourt().getFacility().getName() + " has returned your " + peso(p.getAmount()) + " payment for cancelled booking " + b.getQrCode()
+      + " (" + b.getCourt().getCourtName() + ", " + when(b) + "). Your refund is complete.");
     return dto(b);
   }
 
@@ -167,6 +234,9 @@ public class BookingService {
     if (b == null || b.getStatus() != Booking.Status.PENDING || b.getPaymentDeadline().isAfter(clock.now())) return false;
     b.setStatus(Booking.Status.EXPIRED);
     slots.lockByBooking(b).forEach(TimeSlot::release);
+    record(b, Booking.Status.PENDING, Booking.Status.EXPIRED, null, "SYSTEM", "Not paid or confirmed in time; slot released");
+    // An unfinished online checkout fails with it (its Xendit invoice expires at the same deadline).
+    payments.findFirstByBookingOrderByIdDesc(b).filter(p -> p.getStatus() == Payment.Status.PENDING).ifPresent(p -> p.setStatus(Payment.Status.FAILED));
     notifications.send(b.getPlayer(), Notification.Type.PAYMENT,
       "Booking " + b.getQrCode() + " expired because it wasn't paid in time. The " + b.getCourt().getCourtName() + " slot on " + when(b) + " was released.");
     return true;
@@ -187,7 +257,10 @@ public class BookingService {
       if (held.isEmpty() || held.stream().anyMatch(s -> s.getStatus() != TimeSlot.Status.AVAILABLE)) return false;
     } else return false;   // cancelled
     held.forEach(s -> { s.hold(b); s.book(); });
+    Booking.Status before = b.getStatus();
     b.setStatus(Booking.Status.CONFIRMED);
+    record(b, before, Booking.Status.CONFIRMED, b.getPlayer(), "PAYMENT", before == Booking.Status.EXPIRED
+      ? "Payment arrived after the hold ran out; the slot was still free, so the booking was confirmed" : "Paid online (Xendit)");
     notifications.send(b.getPlayer(), Notification.Type.BOOKING,
       "Booking " + b.getQrCode() + " is confirmed: " + b.getCourt().getCourtName() + " at " + b.getCourt().getFacility().getName() + ", " + when(b) + ". Show its QR code when you arrive.");
     notifications.send(b.getCourt().getFacility().getAdmin(), Notification.Type.BOOKING,
@@ -199,18 +272,35 @@ public class BookingService {
   Booking lockMine(User player, Long id){ return lock(id, x -> x.getPlayer().getId().equals(player.getId())); }
 
   BookingDto dto(Booking b){
-    return BookingDto.of(b, payments.findFirstByBookingOrderByIdDesc(b).map(BookingService::paymentDto).orElse(null));
+    return BookingDto.of(b, payments.findFirstByBookingOrderByIdDesc(b).map(p -> shownPayment(b, p)).orElse(null));
+  }
+
+  /**
+   * The payment shown with a booking. A cancelled booking that was never paid shows none ("—"): its unfinished or
+   * failed attempts stay in the player's payment history. Cancelled paid bookings show Refund due / Refunded.
+   */
+  static PaymentDto shownPayment(Booking b, Payment p){
+    if (b.getStatus() == Booking.Status.CANCELLED && p.getStatus() != Payment.Status.REFUND_DUE && p.getStatus() != Payment.Status.REFUNDED) return null;
+    return paymentDto(p);
   }
 
   // ---------- helpers ----------
 
-  private void cancel(Booking b, String by){
+  /** Cancels; returns the payment that is now REFUND_DUE when the booking had been paid online. */
+  private Optional<Payment> cancel(Booking b, String by, User actor){
     if (!b.isActive()) throw new ApiException(HttpStatus.CONFLICT, "Booking " + b.getQrCode() + " is already " + b.getStatus().name().toLowerCase() + ".");
     if (clock.hasStarted(b.getSlotDate(), b.getStartTime()))
       throw new ApiException(HttpStatus.CONFLICT, "Booking " + b.getQrCode() + " has already started, so it can't be cancelled.");
+    Booking.Status before = b.getStatus();
     b.cancel(by, clock.now());
+    record(b, before, Booking.Status.CANCELLED, actor, by, by.equals("PLAYER") ? "Cancelled by the player" : "Cancelled by the facility");
     slots.lockByBooking(b).forEach(TimeSlot::release);   // FR-054: Available for others again
-    payments.findFirstByBookingOrderByIdDesc(b).filter(p -> p.getStatus() == Payment.Status.PENDING).ifPresent(p -> p.setStatus(Payment.Status.FAILED));
+    Optional<Payment> latest = payments.findFirstByBookingOrderByIdDesc(b);
+    latest.filter(p -> p.getStatus() == Payment.Status.PENDING).ifPresent(p -> p.setStatus(Payment.Status.FAILED));
+    // Paid online: the facility owes the player this amount (refunds are manual, FR-075).
+    Optional<Payment> refund = latest.filter(p -> p.getStatus() == Payment.Status.PAID);
+    refund.ifPresent(Payment::markRefundDue);
+    return refund;
   }
 
   private Booking mine(User player, Long id){
@@ -225,12 +315,15 @@ public class BookingService {
   private List<BookingDto> dtos(List<Booking> list){
     if (list.isEmpty()) return List.of();
     Map<Long,PaymentDto> latest = new HashMap<>();
-    payments.findForBookings(list).forEach(p -> latest.putIfAbsent(p.getBooking().getId(), paymentDto(p)));
+    Map<Long,Payment> newest = new HashMap<>();
+    payments.findForBookings(list).forEach(p -> newest.putIfAbsent(p.getBooking().getId(), p));
+    list.forEach(b -> { Payment p = newest.get(b.getId()); PaymentDto d = p == null ? null : shownPayment(b, p); if (d != null) latest.put(b.getId(), d); });
     return list.stream().map(b -> BookingDto.of(b, latest.get(b.getId()))).toList();
   }
 
   static PaymentDto paymentDto(Payment p){
-    return new PaymentDto(p.getMethod(), p.getAmount(), p.getStatus().name(), p.getPaymongoReference(), p.getPaidAt());
+    return new PaymentDto(p.getMethod(), p.getAmount(), p.getStatus().name(), p.getProvider(), p.getProviderReference(), p.getPaidAt(),
+      p.getRefundedAt(), p.getRefundedBy() == null ? null : p.getRefundedBy().getFullName());
   }
 
   /** e.g. CC-2611-7KQ4M2: year+month, then 6 random characters (hard to guess, easy to read out). */
@@ -243,6 +336,9 @@ public class BookingService {
     }
     throw new IllegalStateException("Could not create a unique booking reference.");
   }
+
+  /** e.g. ₱1,250.00 */
+  static String peso(BigDecimal v){ return "₱" + String.format(Locale.US, "%,.2f", v); }
 
   static String when(Booking b){
     return b.getSlotDate().format(WHEN_DAY) + ", " + b.getStartTime().format(WHEN_TIME) + "–" + b.getEndTime().format(WHEN_TIME);

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useCountdown } from '../../hooks/useCountdown'
 import { cancelBooking, listMyBookings } from '../../services/bookingService'
-import { fmtBookingWhen, fmtCountdown, peso } from '../../utils/format'
+import { fmtBookingWhen, fmtCountdown, fmtDateTime, peso } from '../../utils/format'
 import AppLayout from '../../components/AppLayout'
 import AsyncContent from '../../components/AsyncContent'
 import { StatusBadge } from '../../components/Badge'
@@ -46,7 +46,7 @@ export default function MyBookings() {
 
   return (
     <AppLayout title="My bookings" description="Your current and previous bookings, QR codes and cancellations."
-      actions={<Button to="/player/courts" icon="plus">Book a court</Button>}>
+      actions={<><Button variant="sec" to="/player/payments" icon="card">Payment history</Button><Button to="/player/courts" icon="plus">Book a court</Button></>}>
       <AsyncContent state={q} loading={<SkeletonPage rows={4} />} errorTitle="Can’t load your bookings"
         reassurance="Your bookings haven’t changed."
         isEmpty={(d) => !d.length}
@@ -92,7 +92,9 @@ export default function MyBookings() {
 
       <ConfirmDialog open={!!cancelling} danger busy={busy} title={`Cancel booking ${cancelling?.qr_code ?? ''}?`}
         confirmLabel="Cancel booking" cancelLabel="Keep booking" onCancel={() => setCancelling(null)} onConfirm={doCancel}>
-        {cancelling && `${cancelling.court.court_name} · ${fmtBookingWhen(cancelling)}\n\nThe slot will be released and the facility will be notified. This can’t be undone. Refunds aren’t automatic; contact the facility about payment.`}
+        {cancelling && `${cancelling.court.court_name} · ${fmtBookingWhen(cancelling)}\n\nThe slot will be released and the facility will be notified. This can’t be undone.\n\n${cancelling.payment?.status === 'PAID'
+          ? `You’ll get your ${peso(cancelling.payment.amount)} back from the facility. Refunds are handled by the facility, not automatically.`
+          : 'Refunds aren’t automatic; contact the facility about payment.'}`}
       </ConfirmDialog>
     </AppLayout>
   )
@@ -107,13 +109,23 @@ function BookingRow({ b, current, onQr, onCancel }) {
         <p className="muted small mt-2">{b.facility.name} · {fmtBookingWhen(b)}</p>
         <p className="xsmall mt-2">Ref {b.qr_code} · {peso(b.total_fee)}</p>
         {pending && <PayDeadline deadline={b.payment_deadline} />}
+        {b.checked_in_at && <p className="xsmall mt-2 checked-in-text">Checked in {fmtDateTime(b.checked_in_at)}</p>}
         {current && b.status === 'CONFIRMED' && startsAt(b) <= Date.now() && <p className="hint">In progress now. Bookings can only be cancelled before they start.</p>}
         {b.status === 'CANCELLED' && <p className="hint">{b.cancelled_by === 'FACILITY_ADMIN' ? 'Cancelled by the facility.' : 'Cancelled by you.'}</p>}
+        {b.payment?.status === 'REFUND_DUE' && (
+          <p className="refund-note"><StatusBadge kind="payment" status="REFUND_DUE" />
+            <span>Refund due – the facility will return your {peso(b.payment.amount)} payment.</span></p>
+        )}
+        {b.payment?.status === 'REFUNDED' && (
+          <p className="refund-note"><StatusBadge kind="payment" status="REFUNDED" />
+            <span>{peso(b.payment.amount)} returned{b.payment.refunded_at ? ` on ${fmtDateTime(b.payment.refunded_at)}` : ''}.</span></p>
+        )}
         {b.status === 'EXPIRED' && <p className="hint">Not paid or confirmed in time, so the slot was released.</p>}
       </div>
       <div className="row-wrap">
         {b.status === 'CONFIRMED' && <Button variant="sec" size="sm" icon="qr" onClick={onQr}>Show QR</Button>}
         {pending && <Button size="sm" to={`/player/checkout/${b.booking_id}`}>View booking</Button>}
+        {!pending && <Button variant="link" size="sm" to={`/player/bookings/${b.booking_id}/confirmed`} aria-label={`Details of booking ${b.qr_code}`}>Details</Button>}
         {canCancel(b) && <Button variant="link" size="sm" className="danger-text" onClick={onCancel} aria-label={`Cancel booking ${b.qr_code}`}>Cancel</Button>}
       </div>
     </article>

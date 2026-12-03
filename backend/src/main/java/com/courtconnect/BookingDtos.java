@@ -59,10 +59,11 @@ public final class BookingDtos {
   // ---------- responses ----------
 
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class) @JsonInclude(JsonInclude.Include.NON_NULL)
+  /** geocoded = false: the map position is approximate (address not found when it was saved, FR-010). */
   public record FacilityDto(Long facilityId, String name, String phone, String address, String city,
-                            double latitude, double longitude, Integer courtCount) {
+                            double latitude, double longitude, boolean geocoded, Integer courtCount) {
     public static FacilityDto of(Facility f, Integer courtCount){
-      return new FacilityDto(f.getId(), f.getName(), f.getPhone(), f.getAddress(), f.getCity(), f.getLatitude(), f.getLongitude(), courtCount); }
+      return new FacilityDto(f.getId(), f.getName(), f.getPhone(), f.getAddress(), f.getCity(), f.getLatitude(), f.getLongitude(), f.isGeocoded(), courtCount); }
   }
 
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -117,16 +118,19 @@ public final class BookingDtos {
   public record BookingCourtDto(Long courtId, String courtName, String sportType, boolean isIndoor, BigDecimal rentalRate, int slotMinutes) {}
 
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record PaymentDto(String method, BigDecimal amount, String status, String paymongoReference, Instant paidAt) {}
+  /** status: PENDING | PAID | FAILED | REFUND_DUE | REFUNDED; refundedBy = the facility administrator's name. */
+  public record PaymentDto(String method, BigDecimal amount, String status, String provider, String providerReference, Instant paidAt,
+                           Instant refundedAt, String refundedBy) {}
 
   /**
    * slot = the first slot (start of the booking); end_time = when the whole booking ends (multi-hour bookings).
-   * payment is null until the player starts paying.
+   * payment is null until the player starts paying. checked_in_at / checked_in_by: set at QR check-in (FR-028).
    */
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record BookingDto(Long bookingId, String qrCode, Booking.Status status, BigDecimal totalFee, BigDecimal hours,
                            Instant paymentDeadline, Instant createdAt, Instant cancelledAt, String cancelledBy,
-                           BookingSlotDto slot, String endTime, BookingCourtDto court, FacilityDto facility, PersonDto player, PaymentDto payment) {
+                           BookingSlotDto slot, String endTime, BookingCourtDto court, FacilityDto facility, PersonDto player, PaymentDto payment,
+                           Instant checkedInAt, String checkedInBy) {
     public static BookingDto of(Booking b, PaymentDto payment){
       Court c = b.getCourt();
       LocalTime firstEnd = b.getStartTime().plusMinutes(c.getSlotMinutes());
@@ -135,7 +139,8 @@ public final class BookingDtos {
         b.getPaymentDeadline(), b.getCreatedAt(), b.getCancelledAt(), b.getCancelledBy(),
         new BookingSlotDto(b.getSlotDate().toString(), hms(b.getStartTime()), hms(firstEnd)), hms(b.getEndTime()),
         new BookingCourtDto(c.getId(), c.getCourtName(), c.getSportType(), c.isIndoor(), c.getRentalRate(), c.getSlotMinutes()),
-        FacilityDto.of(c.getFacility(), null), PersonDto.of(b.getPlayer()), payment);
+        FacilityDto.of(c.getFacility(), null), PersonDto.of(b.getPlayer()), payment,
+        b.getCheckedInAt(), b.getCheckedInBy() == null ? null : b.getCheckedInBy().getFullName());
     }
   }
 

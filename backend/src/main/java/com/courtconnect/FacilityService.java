@@ -10,8 +10,10 @@ import java.util.regex.Pattern;
 
 /**
  * Facility registration and details (FR-007) with address geocoding (FR-010).
- * An administrator only sees and edits their own facilities. Validation and geocoding run before anything
- * is changed; if either fails, nothing is saved.
+ * An administrator only sees and edits their own facilities. Invalid input is refused before anything changes.
+ * Geocoding never blocks saving: the address is looked up when the facility is created, when its address changes,
+ * or while its position is still approximate. If Nominatim doesn't find it (or is down), the city's centre is used,
+ * else Cebu City, and the facility is saved with geocoded = false ("Location is approximate. Check the address.").
  */
 @Service
 public class FacilityService {
@@ -41,7 +43,7 @@ public class FacilityService {
   public FacilityDto update(User admin, Long id, FacilityRequest r){
     Facility f = owned(admin, id);
     String street = r.address().trim(), city = r.city().trim();
-    apply(f, r, !f.getAddress().equalsIgnoreCase(street + ", " + city));   // look up again only if the address changed
+    apply(f, r, !f.isGeocoded() || !f.getAddress().equalsIgnoreCase(street + ", " + city));   // only if needed
     return FacilityDto.of(f, courts.findActiveByFacility(f.getId()).size());
   }
 
@@ -55,9 +57,13 @@ public class FacilityService {
     String phone = r.phone().replaceAll("[\\s()-]", "");
     if (!PH_PHONE.matcher(phone).matches()) throw new ApiException(HttpStatus.BAD_REQUEST, "phone", "Enter a contact number like 0917 123 4567.");
     String street = r.address().trim(), city = r.city().trim();
-    Geocoder.Position p = geocode ? geocoder.locate(street, city) : null;   // throws → nothing is saved
     f.setName(r.name().trim()); f.setPhone(phone); f.setCity(city); f.setAddress(street + ", " + city);
-    if (p != null) { f.setLatitude(p.latitude()); f.setLongitude(p.longitude()); }
+    if (!geocode) return;
+    Geocoder.Position p = geocoder.locate(street, city);
+    boolean exact = p != null;
+    if (p == null) p = geocoder.locateCity(city);          // approximate: the city's centre
+    if (p == null) p = Geocoder.CEBU_CITY;                 // or Cebu City when even that isn't available
+    f.setLatitude(p.latitude()); f.setLongitude(p.longitude()); f.setGeocoded(exact);
   }
 
   private List<FacilityDto> withCounts(List<Facility> list){

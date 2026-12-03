@@ -9,20 +9,19 @@ import { StatusBadge } from '../components/Badge'
 import Button from '../components/Button'
 import Card from '../components/Card'
 import EmptyState from '../components/EmptyState'
-import Icon from '../components/Icon'
-import Modal from '../components/Modal'
 import { SkeletonPage } from '../components/Skeleton'
 import { useToast } from '../components/Toast'
+import PushSettings from '../components/PushSettings'
 
 /**
- * player-notifications / facility-notifications: all or unread, mark read, push opt-in (placeholder).
+ * player-notifications / facility-notifications (FR-055 – FR-058): push notifications on/off for this device, the
+ * notification list (all or unread), mark one or all as read.
  * Shared by players and facility administrators; the list comes from the signed-in user's role.
  */
 export default function Notifications({ description = 'Updates about bookings, payments, reminders and games.' }) {
   const { user } = useAuth()
   const toast = useToast()
   const [filter, setFilter] = useState('all')
-  const [pushInfo, setPushInfo] = useState(false)
   const q = useAsync(() => listMyNotifications(user.role), [user.role])
 
   const readOne = async (n) => {
@@ -41,6 +40,7 @@ export default function Notifications({ description = 'Updates about bookings, p
 
   return (
     <AppLayout title="Notifications" description={description}>
+      <PushSettings userId={user.id} />
       <AsyncContent state={q} loading={<SkeletonPage rows={4} />} errorTitle="Can’t load notifications"
         reassurance="Notifications are still being recorded."
         isEmpty={(d) => !d.length}
@@ -49,10 +49,6 @@ export default function Notifications({ description = 'Updates about bookings, p
           const unread = items.filter((n) => !n.is_read).length
           const list = filter === 'all' ? items : items.filter((n) => !n.is_read)
           return <>
-            <div className="banner bn-info mb-16"><Icon name="bell" />
-              <span><b>Turn on push notifications</b> to get booking confirmations, reminders and requests on this device.</span>
-              <Button size="sm" onClick={() => setPushInfo(true)}>Turn on</Button>
-            </div>
             <div className="row-wrap mb-12">
               <div className="row-wrap" role="group" aria-label="Show">
                 {[['all', `All (${items.length})`], ['unread', `Unread (${unread})`]].map(([k, label]) => (
@@ -88,14 +84,6 @@ export default function Notifications({ description = 'Updates about bookings, p
         }}
       </AsyncContent>
 
-      <Modal open={pushInfo} title="Push notifications come later" onClose={() => setPushInfo(false)}
-        footer={<Button onClick={() => setPushInfo(false)}>OK</Button>}>
-        <p className="dlg-body">
-          Push messages through Firebase Cloud Messaging connect in a later increment. Then your browser will ask for permission,
-          and CourtConnect will register this device for booking confirmations, reminders and join requests.
-          {'\n\n'}Until then, every update still appears on this page.
-        </p>
-      </Modal>
     </AppLayout>
   )
 }

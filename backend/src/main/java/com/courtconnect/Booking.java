@@ -34,6 +34,11 @@ public class Booking {
   @Column(name="cancelled_at") private Instant cancelledAt;
   /** PLAYER or FACILITY_ADMIN. */
   @Column(name="cancelled_by", length=20) private String cancelledBy;
+  /** FR-028: when the facility verified the player's QR code at the court, and which administrator did it. */
+  @Column(name="checked_in_at") private Instant checkedInAt;
+  @ManyToOne(fetch=FetchType.LAZY) @JoinColumn(name="checked_in_by") private User checkedInBy;
+  /** FR-050: when the reminder before the booking was sent (once per booking). */
+  @Column(name="reminder_sent_at") private Instant reminderSentAt;
 
   public Long getId(){ return id; }
   public User getPlayer(){ return player; } public void setPlayer(User v){ player=v; }
@@ -51,4 +56,8 @@ public class Booking {
   public String getCancelledBy(){ return cancelledBy; }
   public void cancel(String by, Instant at){ status = Status.CANCELLED; cancelledBy = by; cancelledAt = at; }
   public boolean isActive(){ return status == Status.PENDING || status == Status.CONFIRMED; }
+  public Instant getCheckedInAt(){ return checkedInAt; }
+  public User getCheckedInBy(){ return checkedInBy; }
+  public void checkIn(User by, Instant at){ checkedInBy = by; checkedInAt = at; }
+  public Instant getReminderSentAt(){ return reminderSentAt; } public void setReminderSentAt(Instant v){ reminderSentAt = v; }
 }

@@ -23,9 +23,11 @@ public class CourtService {
 
   private final CourtRepository courts; private final CourtHoursRepository hours; private final TimeSlotRepository slots;
   private final BookingRepository bookings; private final FacilityService facilities; private final SlotGenerator generator; private final AppClock clock;
+  private final NotificationService notifications;
 
   public CourtService(CourtRepository courts, CourtHoursRepository hours, TimeSlotRepository slots, BookingRepository bookings,
-                      FacilityService facilities, SlotGenerator generator, AppClock clock){
+                      FacilityService facilities, SlotGenerator generator, AppClock clock, NotificationService notifications){
+    this.notifications = notifications;
     this.courts = courts; this.hours = hours; this.slots = slots; this.bookings = bookings;
     this.facilities = facilities; this.generator = generator; this.clock = clock;
   }
@@ -106,7 +108,11 @@ public class CourtService {
     slots.deleteFuture(c, clock.today(), clock.timeNow(), TimeSlot.Status.BLOCKED);
   }
 
-  /** Saves slot length, payment hold time and weekly hours, then regenerates future slots (FR-011, FR-013). */
+  /**
+   * Saves slot length, payment hold time and weekly hours, then regenerates future slots (FR-011, FR-013).
+   * FR-049: booked times are kept, but if an upcoming booking now falls outside the new hours, its player and the
+   * facility administrator are told (the booking stays valid; they can sort it out with the facility).
+   */
   @Transactional
   public CourtDto saveHours(User admin, Long courtId, HoursRequest r){
     Court c = owned(admin, courtId);
@@ -131,7 +137,28 @@ public class CourtService {
     c.setPaymentHoldMinutes(r.paymentHoldMinutes());
     hours.flush();
     generator.regenerate(c);
-    return CourtDto.of(c, hours.findByCourtOrderByDayOfWeekAsc(c), null, null);
+    List<CourtHours> now = hours.findByCourtOrderByDayOfWeekAsc(c);
+    notifyOutsideHours(admin, c, now);
+    return CourtDto.of(c, now, null, null);
+  }
+
+  private void notifyOutsideHours(User admin, Court c, List<CourtHours> week){
+    Map<Integer, CourtHours> byDay = new HashMap<>();
+    week.forEach(h -> byDay.put(h.getDayOfWeek(), h));
+    List<String> codes = new ArrayList<>();
+    for (Booking b : bookings.findActiveFrom(c, clock.today())) {
+      if (clock.hasEnded(b.getSlotDate(), b.getEndTime())) continue;
+      CourtHours h = byDay.get(b.getSlotDate().getDayOfWeek().getValue() % 7);   // 0 = Sunday
+      boolean inside = h != null && h.isOpen() && !b.getStartTime().isBefore(h.getOpenTime()) && !b.getEndTime().isAfter(h.getCloseTime());
+      if (inside) continue;
+      codes.add(b.getQrCode());
+      notifications.send(b.getPlayer(), Notification.Type.CHANGE, c.getFacility().getName() + " changed the opening hours of " + c.getCourtName()
+        + ". Your booking " + b.getQrCode() + " (" + BookingService.when(b) + ") is now outside the new hours. It is still valid; contact the facility ("
+        + c.getFacility().getPhone() + ") if you need to change it.");
+    }
+    if (!codes.isEmpty())
+      notifications.send(admin, Notification.Type.CHANGE, codes.size() + (codes.size() == 1 ? " booking falls" : " bookings fall") + " outside the new hours of "
+        + c.getCourtName() + ": " + String.join(", ", codes) + ". The players were notified; the bookings are still valid.");
   }
 
   Court owned(User admin, Long courtId){
@@ -168,7 +195,7 @@ public class CourtService {
       .collect(Collectors.groupingBy(h -> h.getCourt().getId()));
   }
 
-  /** Straight-line (haversine) distance in km, one decimal. Road distance comes with Google Maps directions later. */
+  /** FR-033: straight-line (haversine) distance in km, one decimal. Road routes open in Google Maps (FR-034). */
   static double km(double lat, double lng, Facility f){
     double r = 6371, dLat = Math.toRadians(f.getLatitude() - lat), dLng = Math.toRadians(f.getLongitude() - lng);
     double a = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(Math.toRadians(lat)) * Math.cos(Math.toRadians(f.getLatitude())) * Math.pow(Math.sin(dLng / 2), 2);

@@ -1,7 +1,7 @@
 # CourtConnect ERD
 
 Paste the code below into https://mermaid.live to view or export it as PNG/SVG.
-Implemented so far: `app_user`, `password_reset_token` (Increment 2), and `facility`, `court`, `court_hours`, `time_slot`, `booking`, `payment`, `notification` (Increment 3, see `docs/sql/increment-3.sql`). `OPEN_GAME` and `JOIN_REQUEST` come with Find Players.
+Implemented so far: `app_user`, `password_reset_token` (Increment 2), and `facility`, `court`, `court_hours`, `time_slot`, `booking`, `payment`, `notification` (Increment 3, see `docs/sql/increment-3.sql`). `OPEN_GAME` and `JOIN_REQUEST` were added with Find Players (final increment, see `docs/sql/final.sql`).
 
 ```mermaid
 erDiagram
@@ -102,11 +102,16 @@ erDiagram
     OPEN_GAME {
         bigint game_id PK
         bigint creator_id FK
+        string title
         string sport_type
         datetime game_schedule
+        int duration_minutes
         string location
         int max_players
+        string skill_level
         string status
+        datetime created_at
+        datetime closed_at
     }
 
     JOIN_REQUEST {
@@ -114,6 +119,8 @@ erDiagram
         bigint game_id FK
         bigint player_id FK
         string status
+        datetime requested_at
+        datetime responded_at
     }
 
     NOTIFICATION {

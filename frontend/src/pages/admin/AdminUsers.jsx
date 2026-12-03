@@ -19,7 +19,10 @@ const ROLES = Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, labe
 const STATUSES = Object.entries(STATUS.user).map(([value, s]) => ({ value, label: s.label }))
 const joined = (iso) => new Date(iso).toLocaleDateString('en-PH', { month: 'short', day: 'numeric', year: 'numeric' })
 
-/** admin-users: search/filter accounts, change role, activate/deactivate (with confirmation). */
+/**
+ * admin-users (FR-006): search and filter accounts, change role, activate/deactivate (with confirmation). The server
+ * refuses changes to your own account and keeps at least one active system administrator.
+ */
 export default function AdminUsers() {
   const toast = useToast()
   const q = useAsync(() => listUsers(), [])
@@ -85,19 +88,19 @@ export default function AdminUsers() {
                 } },
               ]} />
             )}
-            <p className="hint mt-16">You can’t change your own role or deactivate your own account. Role changes apply the next time that person signs in.</p>
+            <p className="hint mt-16">You can’t change your own role or deactivate your own account. Role changes and deactivation apply right away: that person is signed out on every device.</p>
           </>
         }}
       </AsyncContent>
 
       <ConfirmDialog open={ask?.kind === 'role'} busy={busy} title="Change role?" confirmLabel="Change role"
         onCancel={() => setAsk(null)} onConfirm={apply}>
-        {ask?.kind === 'role' && `${ask.user.full_name} will become a ${ROLE_LABELS[ask.value]}. They’ll only see the menus and data allowed for that role the next time they sign in.`}
+        {ask?.kind === 'role' && `${ask.user.full_name} will become a ${ROLE_LABELS[ask.value]}. They’ll be signed out and see only the menus and data for that role when they sign in again.${ask.user.facilities && ask.value !== 'FACILITY_ADMIN' ? `\n\nThey manage ${ask.user.facilities} ${ask.user.facilities === 1 ? 'facility' : 'facilities'}. These stay listed for players, but no one can manage them until a facility administrator role is given back.` : ''}`}
       </ConfirmDialog>
       <ConfirmDialog open={ask?.kind === 'status'} busy={busy} danger={ask?.value === 'DEACTIVATED'}
         title={ask?.kind === 'status' ? `${ask.value === 'ACTIVE' ? 'Activate' : 'Deactivate'} ${ask.user.full_name}?` : ''}
         confirmLabel={ask?.value === 'ACTIVE' ? 'Activate' : 'Deactivate'} onCancel={() => setAsk(null)} onConfirm={apply}>
-        {ask?.value === 'DEACTIVATED' ? 'They won’t be able to sign in until the account is activated again. Their booking records are kept.' : 'They’ll be able to sign in again.'}
+        {ask?.value === 'DEACTIVATED' ? 'They’re signed out on every device and can’t sign in until the account is activated again. Their booking records are kept.' : 'They’ll be able to sign in again.'}
       </ConfirmDialog>
     </AppLayout>
   )

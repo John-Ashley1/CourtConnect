@@ -44,44 +44,52 @@ class FacilityCourtTest {
     JsonNode f = body(call("POST", "/api/facilities", adminA, facility("Hub One", "12 Gorordo Ave, Lahug")).andExpect(status().isCreated()));
     assertThat(f.get("latitude").asDouble()).isEqualTo(10.33);
     assertThat(f.get("longitude").asDouble()).isEqualTo(123.9);
+    assertThat(f.get("geocoded").asBoolean()).isTrue();
     assertThat(f.get("court_count").asInt()).isZero();
     verify(geocoder).locate("12 Gorordo Ave, Lahug", "Cebu City");
+    verify(geocoder, never()).locateCity(anyString());
   }
 
-  @Test void addressNotFoundIsNotSaved() throws Exception {
-    when(geocoder.locate(eq("Nowhere 999"), anyString()))
-      .thenThrow(new ApiException(HttpStatus.BAD_REQUEST, "address", "The map couldn't find this address."));
-    long before = facilities.count();
-    call("POST", "/api/facilities", adminA, facility("Ghost Hub", "Nowhere 999"))
-      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.address").exists());
-    assertThat(facilities.count()).isEqualTo(before);
+  @Test void addressNotFoundIsSavedAtTheCityAsApproximate() throws Exception {
+    when(geocoder.locate(eq("Nowhere 999"), anyString())).thenReturn(null);
+    when(geocoder.locateCity("Mandaue City")).thenReturn(new Geocoder.Position(10.3236, 123.9223));
+    JsonNode f = body(call("POST", "/api/facilities", adminA, Map.of("name", "Ghost Hub", "phone", "09171234567", "address", "Nowhere 999", "city", "Mandaue City"))
+      .andExpect(status().isCreated()));
+    assertThat(f.get("geocoded").asBoolean()).isFalse();
+    assertThat(f.get("latitude").asDouble()).isEqualTo(10.3236);
+    assertThat(f.get("longitude").asDouble()).isEqualTo(123.9223);
   }
 
-  @Test void mapServiceDownIsAClearErrorAndNothingIsSaved() throws Exception {
-    // the real Geocoder pointed at a closed port
-    Geocoder down = new Geocoder("http://127.0.0.1:1");
-    assertThatThrownBy(() -> down.locate("1 St", "Cebu City"))
-      .isInstanceOf(ApiException.class).hasMessageContaining("isn't responding")
-      .satisfies(e -> assertThat(((ApiException) e).getStatus()).isEqualTo(HttpStatus.BAD_GATEWAY));
-    // through the API
+  @Test void mapServiceDownSavesAtCebuCityAsApproximate() throws Exception {
+    // the real Geocoder pointed at a closed port: no exception, just "not available"
+    Geocoder down = new Geocoder("http://127.0.0.1:1", "", 0);
+    assertThat(down.locate("1 St", "Cebu City")).isNull();
     when(geocoder.locate(anyString(), anyString())).thenAnswer(i -> down.locate(i.getArgument(0), i.getArgument(1)));
-    long before = facilities.count();
-    call("POST", "/api/facilities", adminA, facility("Offline Hub", "1 St"))
-      .andExpect(status().isBadGateway()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("wasn't saved")));
-    assertThat(facilities.count()).isEqualTo(before);
+    when(geocoder.locateCity(anyString())).thenAnswer(i -> down.locateCity(i.getArgument(0)));
+    JsonNode f = body(call("POST", "/api/facilities", adminA, facility("Offline Hub", "1 St")).andExpect(status().isCreated()));
+    assertThat(f.get("geocoded").asBoolean()).isFalse();
+    assertThat(f.get("latitude").asDouble()).isEqualTo(Geocoder.CEBU_CITY.latitude());
+    assertThat(f.get("longitude").asDouble()).isEqualTo(Geocoder.CEBU_CITY.longitude());
   }
 
-  @Test void editKeepsOldPositionWhenGeocodingFails() throws Exception {
+  @Test void editLooksUpOnlyWhenAddressChangesOrLocationIsApproximate() throws Exception {
     long id = body(call("POST", "/api/facilities", adminA, facility("Hub Two", "5 Old St"))).get("facility_id").asLong();
-    when(geocoder.locate(eq("Bad Street"), anyString())).thenThrow(new ApiException(HttpStatus.BAD_REQUEST, "address", "not found"));
-    call("PUT", "/api/facilities/" + id, adminA, facility("Renamed", "Bad Street")).andExpect(status().isBadRequest());
-    JsonNode mine = find(body(call("GET", "/api/facilities/mine", adminA, null)), id);
-    assertThat(mine.get("name").asText()).isEqualTo("Hub Two");        // nothing changed
-    assertThat(mine.get("address").asText()).isEqualTo("5 Old St, Cebu City");
-    // Same address, new name: no new lookup needed
+    // Same address, new name: no new lookup
     clearInvocations(geocoder);
     call("PUT", "/api/facilities/" + id, adminA, facility("Hub Two Renamed", "5 Old St")).andExpect(status().isOk());
     verify(geocoder, never()).locate(anyString(), anyString());
+    // New address that can't be found: saved, approximate; the old exact position is replaced by the city's
+    when(geocoder.locate(eq("Bad Street"), anyString())).thenReturn(null);
+    JsonNode bad = body(call("PUT", "/api/facilities/" + id, adminA, facility("Hub Two Renamed", "Bad Street")).andExpect(status().isOk()));
+    assertThat(bad.get("geocoded").asBoolean()).isFalse();
+    assertThat(bad.get("address").asText()).isEqualTo("Bad Street, Cebu City");
+    // Still approximate: saving again (even unchanged) retries; once found it is exact again
+    when(geocoder.locate(eq("Bad Street"), anyString())).thenReturn(new Geocoder.Position(10.31, 123.89));
+    JsonNode fixed = body(call("PUT", "/api/facilities/" + id, adminA, facility("Hub Two Renamed", "Bad Street")).andExpect(status().isOk()));
+    assertThat(fixed.get("geocoded").asBoolean()).isTrue();
+    assertThat(fixed.get("latitude").asDouble()).isEqualTo(10.31);
+    // Players see the flag too
+    assertThat(find(body(call("GET", "/api/facilities", player, null)), id).get("geocoded").asBoolean()).isTrue();
   }
 
   @Test void validationErrorsPerField() throws Exception {

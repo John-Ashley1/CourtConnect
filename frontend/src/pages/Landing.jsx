@@ -21,7 +21,7 @@ function upcomingDays(n = 7) {
 
 const STEPS = [
   { icon: 'pin', title: 'Find nearby courts', text: 'Browse courts on a map, filter by sport, date and distance, and get directions.' },
-  { icon: 'ticket', title: 'Book and pay online', text: 'See open slots, pay the booking fee through PayMongo, and get a QR code for check-in.' },
+  { icon: 'ticket', title: 'Book and pay online', text: 'See open slots, pay the booking fee with GCash, Maya or card through Xendit, and get a QR code for check-in.' },
   { icon: 'users', title: 'Find players', text: 'Post an open game or ask to join one. The host approves who plays.', id: 'games' },
 ]
 

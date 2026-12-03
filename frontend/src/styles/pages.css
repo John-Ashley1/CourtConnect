@@ -65,20 +65,66 @@
 
 /* ---------- Find courts ---------- */
 .filters { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-.result { padding: 16px; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
-.ph-box.thumb { width: 88px; height: 72px; padding: 4px; font-size: 11px; border-width: 1px; gap: 2px; flex: none; }
+/* List on the left, map on the right (desktop). The map panel stays in view while the list scrolls. */
+.fc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+.fc-list { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; }
+.fc-side { position: sticky; top: calc(var(--cc-topbar-h) + 16px); height: calc(100vh - 140px); min-height: 360px;
+  display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.fc-side:empty { display: none; }
+.fc-map { flex: 1 1 auto; min-height: 220px; }
+.fc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; }
+
+/* Result card: photo | details | buttons, vertically centered */
+.result { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; grid-template-areas: 'photo body actions';
+  gap: 16px; align-items: center; padding: 16px; background: #fff; border: 1px solid var(--cc-line); border-radius: 12px;
+  transition: box-shadow .15s, border-color .15s; }
+.result:hover { box-shadow: 0 6px 20px rgba(11, 37, 69, .09); border-color: var(--cc-line-2); }
+.result-photo { grid-area: photo; display: block; text-decoration: none; width: 160px; height: 120px; border-radius: 10px; overflow: hidden; background: #EEF6F4; }
+.result-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.result-ph { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: linear-gradient(135deg, #E6F6F2, #D3EFE9); color: #0F766E; font-size: 12.5px; font-weight: 700; }
+.result-body { grid-area: body; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.result-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.result-title h2 { font-size: 16.5px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.result-title a { color: var(--cc-navy); text-decoration: none; }
+.result-title a:hover { color: #0F766E; text-decoration: underline; }
+.result-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; }
+.result-meta > span[aria-hidden] { color: var(--cc-muted); }
+.result-actions { grid-area: actions; display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+.result-skel:hover { box-shadow: none; border-color: var(--cc-line); }
+
+/* Narrow list column (e.g. 1024px screens, next to the map): buttons move below the details. */
+@container (max-width: 600px) {
+  .result { grid-template-columns: 160px minmax(0, 1fr); grid-template-areas: 'photo body' 'photo actions'; align-items: center; }
+  .result-actions { flex-direction: row; flex-wrap: wrap; }
+}
+/* Phone: photo, details, buttons stacked; photo full card width × 160px. */
+@container (max-width: 400px) {
+  .result { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'photo' 'body' 'actions'; gap: 12px; }
+  .result-photo { width: 100%; height: 160px; }
+  .result-actions { flex-direction: row; }
+  .result-actions > * { flex: 1 1 0; }
+}
+
+/* Laptop widths: a narrower map leaves room for the list. */
+@media (max-width: 1279px) { .fc-layout { grid-template-columns: minmax(0, 1fr) 280px; } }
+/* Tablet and phone: one column, the map above the list. */
+@media (max-width: 1023px) {
+  .fc-layout { grid-template-columns: minmax(0, 1fr); }
+  .fc-side { position: static; order: -1; height: auto; min-height: 0; }
+  .fc-map { flex: none; height: 260px; }
+
+}
+@media (max-width: 600px) { .fc-map { height: 220px; } }
 
 /* ---------- Court details ---------- */
-.photo-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.ph-box.photo { height: 120px; }
-.facts { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 16px; font-size: 14px; }
 .date-chips { display: flex; gap: 8px; overflow-x: auto; padding: 14px 2px 4px; }
 .chip.date-chip { flex-direction: column; justify-content: center; min-height: 54px; min-width: 70px; border-radius: 12px; line-height: 1.2; flex: none; }
 
 /* ---------- Checkout ---------- */
 .pay-methods { border: 0; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .chip.pay-opt { min-height: 56px; border-radius: 12px; justify-content: center; cursor: pointer; }
-.chip.pay-opt:focus-within { outline: 3px solid #99F6E4; outline-offset: 2px; }
+.chip.pay-opt:focus-within { outline: 3px solid #0F766E; outline-offset: 2px; }
 .pay-methods:disabled .pay-opt { opacity: .55; cursor: not-allowed; }
 
 /* ---------- Booking confirmed / my bookings ---------- */
@@ -102,9 +148,7 @@
 .unread-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--cc-green); display: inline-block; flex: none; }
 
 @media (max-width: 600px) {
-  .photo-row { grid-template-columns: 1fr 1fr; }
-  .photo-row > :nth-child(3) { display: none; }
-  .booking-row > .row-wrap, .result > .row-wrap { width: 100%; }
+  .booking-row > .row-wrap { width: 100%; }
 }
 
 /* ---------- Facility administrator ---------- */
@@ -131,3 +175,119 @@
 /* ---------- System administrator ---------- */
 .rank { width: 28px; height: 28px; border-radius: 50%; background: var(--cc-mint); color: var(--cc-green); font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; flex: none; }
 .inp.inp-sm { min-height: 38px; padding-top: 6px; padding-bottom: 6px; min-width: 200px; }
+
+/* Checkout: the methods offered on Xendit's page (information, not buttons) */
+.chip.pay-info { cursor: default; gap: 8px; min-height: 40px; border-color: transparent; background: #F1F7F5; font-weight: 600; }
+.chip.pay-info:hover { background: #F1F7F5; }
+.chip.pay-info svg { color: var(--cc-green); }
+/* Provider ids (e.g. Xendit invoice ids) are case-sensitive: monospace, never uppercased */
+.ref-id { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+
+/* Manual refunds (cancelled paid bookings) */
+.refund-due-text { color: #9A3412; }
+.refund-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; font-size: 13.5px; }
+
+/* ---------- QR check-in (FR-028) ---------- */
+.qr-view { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--cc-navy); display: flex; align-items: center; justify-content: center; }
+.qr-view video { display: none; width: 100%; height: 100%; object-fit: cover; }
+.qr-view.on video { display: block; }
+.qr-idle { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px; text-align: center; color: #D6E2F0; font-size: 13.5px; }
+.qr-frame { position: absolute; inset: 16% 22%; border: 3px solid #5EEAD4; border-radius: 14px; box-shadow: 0 0 0 999px rgba(11, 37, 69, .35); }
+.row-icon-done { background: #D1FAE5; color: #065F46; }
+.checked-in-text { color: #065F46; font-weight: 600; }
+
+/* Find courts: the card whose facility is selected on the map */
+.result.on { border-color: var(--cc-green); box-shadow: 0 0 0 2px rgba(11, 122, 90, .22); }
+.result { cursor: default; }
+
+/* ---------- Court details (player) ---------- */
+.page-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cd-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.cd-badges .badge { font-size: 12.5px; padding: 4px 10px; }
+.cd-meta b { color: var(--cc-navy); }
+.cd-head-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.cd-rate { margin: 0; font-size: 14px; color: var(--cc-muted); white-space: nowrap; }
+.cd-rate b { font-size: 26px; font-weight: 800; letter-spacing: -.02em; color: var(--cc-navy); }
+.only-narrow { display: none !important; }
+.cd-page .card { border-radius: 12px; }
+.cd-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 24px; align-items: start; }
+.cd-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.cd-main > .tabs { margin-bottom: -4px; }
+.cd-stack { display: flex; flex-direction: column; gap: 16px; }
+/* Right column stays in view; it scrolls on its own if taller than the screen. */
+.cd-side { position: sticky; top: calc(var(--cc-topbar-h) + 16px); max-height: calc(100vh - var(--cc-topbar-h) - 32px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 16px; padding: 2px; margin: -2px; scrollbar-width: thin; }
+.cd-side .card { padding: 18px; }
+
+/* Gallery: fixed 16:9 hero, never the photo's natural size */
+.cd-gallery { display: grid; gap: 10px; }
+.cd-gallery.has-thumbs { grid-template-columns: minmax(0, 1fr) 132px; }
+.cd-hero { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 360px; padding: 0; border: 1px solid var(--cc-line);
+  border-radius: 12px; overflow: hidden; background: #EEF6F4; cursor: zoom-in; }
+.cd-hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cd-hero-zoom { position: absolute; right: 10px; bottom: 10px; width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center;
+  justify-content: center; background: rgba(11, 37, 69, .72); color: #fff; }
+.cd-hero-ph { cursor: default; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  background: linear-gradient(135deg, #E6F6F2, #D3EFE9); color: var(--cc-navy); font-size: 14px; }
+.cd-hero-ph-icon { width: 76px; height: 76px; border-radius: 20px; display: flex; align-items: center; justify-content: center; background: #fff; color: var(--cc-green); }
+.cd-thumbs { display: flex; flex-direction: column; gap: 10px; }
+.cd-thumb { display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; border: 1px solid var(--cc-line); border-radius: 10px; overflow: hidden; cursor: pointer; background: #EEF6F4; }
+.cd-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cd-lightbox { display: block; width: 100%; max-height: 75vh; object-fit: contain; border-radius: 10px; background: #0B2545; }
+
+/* Info cards */
+.cd-stack { container-type: inline-size; }
+/* Wide column: 3 + 2 (hours spans two). Narrow column: 2 + 2 + 1 (slot length spans the row). */
+.cd-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cd-fact-slot { grid-column: 1 / -1; }
+@container (min-width: 600px) {
+  .cd-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .cd-fact-hours { grid-column: span 2; }
+  .cd-fact-slot { grid-column: auto; }
+}
+.cd-fact { display: flex; align-items: center; gap: 10px; padding: 12px; background: #fff; border: 1px solid var(--cc-line); border-radius: 12px; }
+.cd-fact-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--cc-mint); color: var(--cc-green); }
+.cd-fact-label { display: block; font-size: 12px; color: var(--cc-muted); }
+.cd-fact-value { display: block; font-size: 14px; line-height: 1.3; }
+.cd-slots { scroll-margin-top: calc(var(--cc-topbar-h) + 12px); }
+
+/* Phone/tablet bottom bar with the fee and Continue */
+.cd-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--cc-line); box-shadow: 0 -6px 20px rgba(11, 37, 69, .08); }
+.cd-bar-fee { font-size: 20px; font-weight: 800; }
+.cd-bar p { margin: 0; }
+
+@media (max-width: 1279px) { .cd-layout { grid-template-columns: minmax(0, 1fr) minmax(280px, 34%); gap: 20px; } }
+@media (max-width: 1023px) {
+  .only-narrow { display: inline-flex !important; }
+  .cd-bar.only-narrow { display: flex !important; }
+  .cd-has-bar { padding-bottom: 96px; }
+  .cd-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .cd-side { position: static; max-height: none; overflow: visible; margin: 0; padding: 0; }
+  .cd-head-actions { align-items: flex-start; width: 100%; }
+}
+@media (max-width: 600px) {
+  .cd-gallery.has-thumbs { grid-template-columns: minmax(0, 1fr); }
+  .cd-thumbs { flex-direction: row; }
+  .cd-thumbs li { flex: 0 1 120px; }
+  .cd-head-actions .row-wrap > .btn { flex: 1 1 auto; }
+}
+
+/* ---------- Booking history timeline (FR-059) ---------- */
+.timeline { position: relative; display: flex; flex-direction: column; gap: 12px; padding-left: 4px; }
+.timeline li { position: relative; display: flex; gap: 12px; align-items: flex-start; }
+.timeline li:not(:last-child)::before { content: ''; position: absolute; left: 5px; top: 16px; bottom: -14px; width: 2px; background: var(--cc-line); }
+.timeline-dot { flex: none; width: 12px; height: 12px; margin-top: 5px; border-radius: 50%; background: var(--cc-green); box-shadow: 0 0 0 3px #D1FAE5; }
+.timeline p { margin: 0; }
+.service-list .list-row { align-items: center; }
+
+/* ---------- Printing reports (Export PDF = the browser's "Save as PDF") ---------- */
+@media print {
+  .topbar, .side, .side-backdrop, .skip-link, .crumbs, .page-actions, .toolbar, .toasts, .no-print { display: none !important; }
+  body, .shell, .page { background: #fff !important; }
+  .page { padding: 0 !important; }
+  .card, .kpi { break-inside: avoid; box-shadow: none !important; }
+  .dash-grid-wide, .dash-grid-2, .dash-grid-3 { grid-template-columns: 1fr !important; }
+  .print-only { display: block !important; }
+}
+.print-only { display: none; }

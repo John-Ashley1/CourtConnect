@@ -10,6 +10,10 @@ public interface TimeSlotRepository extends JpaRepository<TimeSlot,Long> {
   List<TimeSlot> findByCourtAndSlotDateOrderByStartTimeAsc(Court court, LocalDate date);
   List<TimeSlot> findByCourtInAndSlotDateOrderByStartTimeAsc(Collection<Court> courts, LocalDate date);
   List<TimeSlot> findByBooking(Booking booking);
+
+  /** Reports (FR-061): slots of these facilities on these dates, counted by status. */
+  @Query("select s.status, count(s) from TimeSlot s where s.court.facility in :facilities and s.slotDate between :from and :to group by s.status")
+  List<Object[]> countStatusInRange(Collection<Facility> facilities, LocalDate from, LocalDate to);
   boolean existsByCourtAndSlotDate(Court court, LocalDate date);
 
   /** Row locks (SELECT … FOR UPDATE): two players booking the same slot at once are handled one after the other (FR-016). */

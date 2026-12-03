@@ -10,8 +10,8 @@ import java.util.regex.Pattern;
 @Service
 public class UserService {
   private static final Pattern PH_MOBILE = Pattern.compile("^09\\d{9}$");
-  private final UserRepository users; private final PasswordEncoder encoder; private final JwtService jwt;
-  public UserService(UserRepository users, PasswordEncoder encoder, JwtService jwt){ this.users = users; this.encoder = encoder; this.jwt = jwt; }
+  private final UserRepository users; private final PasswordEncoder encoder; private final JwtService jwt; private final PushService push;
+  public UserService(UserRepository users, PasswordEncoder encoder, JwtService jwt, PushService push){ this.users = users; this.encoder = encoder; this.jwt = jwt; this.push = push; }
 
   @Transactional(readOnly = true)
   public ProfileDto profile(Long userId){ return ProfileDto.of(load(userId)); }
@@ -48,6 +48,7 @@ public class UserService {
     u.setPasswordHash(encoder.encode(r.newPassword()));
     u.invalidateTokens();   // every token issued before now stops working → other devices are signed out
     users.save(u);
+    push.forgetAllDevices(u);   // and they stop getting push notifications until the user turns them on again
     return new PasswordChangedResponse(jwt.generate(u), "Password changed. You’ve been signed out on your other devices.");
   }
 

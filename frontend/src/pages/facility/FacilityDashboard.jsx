@@ -10,10 +10,12 @@ import { StatusBadge } from '../../components/Badge'
 import Button from '../../components/Button'
 import Card from '../../components/Card'
 import EmptyState from '../../components/EmptyState'
-import { AccountCard, LaterBlock } from '../../components/LaterIncrement'
+import { AccountCard } from '../../components/LaterIncrement'
+import PeakHoursChart, { peakSentence } from '../../components/PeakHoursChart'
+import { getFacilityReport } from '../../services/reportService'
 import { SkeletonPage } from '../../components/Skeleton'
 
-/** facility-dashboard: today's bookings and figures (FR-060); peak hours arrive with reports in a later increment. */
+/** facility-dashboard: today's bookings and figures (FR-060) and the last 7 days' peak hours (FR-062). */
 export default function FacilityDashboard() {
   const { user } = useAuth()
   const q = useAsync(() => listFacilityBookings({ period: 'today' }), [])
@@ -65,7 +67,7 @@ export default function FacilityDashboard() {
       </div>
       <div className="dash-grid dash-grid-2">
         <Card title="Peak hours · last 7 days" actions={<Link className="card-link" to="/facility/reports">Full report</Link>}>
-          <LaterBlock icon="chart">A chart of your busiest booking hours will appear here with reports in a later increment.</LaterBlock>
+          <PeakPreview />
         </Card>
         <Card title="Manage your facilities">
           <p className="muted small">Set up facilities, courts and opening hours.</p>
@@ -77,5 +79,18 @@ export default function FacilityDashboard() {
         </Card>
       </div>
     </AppLayout>
+  )
+}
+
+/** FR-062: confirmed bookings by start hour over the last 7 days. */
+function PeakPreview() {
+  const q = useAsync(() => getFacilityReport({ days: 7 }), [])
+  return (
+    <AsyncContent state={q} loading={<SkeletonPage rows={2} />} errorTitle="Can’t load peak hours">
+      {(r) => r.confirmed ? <>
+        <div className="mt-12"><PeakHoursChart data={r.peak} height={180} /></div>
+        <p className="small">Busiest: <b>{peakSentence(r.peak)}</b></p>
+      </> : <p className="muted small mt-12">No confirmed bookings in the last 7 days yet.</p>}
+    </AsyncContent>
   )
 }

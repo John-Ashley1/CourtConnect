@@ -1,181 +1,209 @@
 package com.courtconnect;
 import com.courtconnect.BookingDtos.*;
+import com.courtconnect.XenditClient.Invoice;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.*;
 
 /**
- * PayMongo checkout (FR-022 – FR-025), test mode with sk_test_… keys.
- *  1. startCheckout: creates a PayMongo Checkout Session for a Pending booking; the player pays on PayMongo's page.
- *  2. PayMongo sends the player back to /player/checkout/{id}?paid=1 → verify asks PayMongo whether the session is paid.
- *  3. When deployed, PayMongo also calls /api/payments/webhook (signed), so a booking is confirmed even if the player closes the tab.
- * A booking becomes Confirmed only after PayMongo says the payment is paid; the browser's word is never enough.
+ * Online payment through Xendit, test mode (SRS FR-021 – FR-027).
+ *  1. startCheckout: creates a Xendit invoice for booking.total_fee (GCash, Maya, cards) that expires with the
+ *     booking's payment deadline; the player pays on Xendit's checkout page (FR-022, FR-023).
+ *  2. Xendit sends the player back to /player/checkout/{id}?paid=1 (or ?cancelled=1) → verify asks Xendit's API for
+ *     the invoice's status. This works on localhost, without a webhook (FR-024).
+ *  3. Xendit also calls /api/payments/webhook. The x-callback-token header must match XENDIT_CALLBACK_TOKEN, and the
+ *     invoice is then re-read from Xendit's API, so a forged callback can't confirm anything (FR-024).
+ *  Paid → payment PAID, booking CONFIRMED, slots BOOKED; the booking's QR code is its confirmation (FR-025, FR-026).
+ *  Expired / abandoned → payment FAILED; the booking stays Pending until its deadline, then BookingExpiry expires it.
+ * Without XENDIT_SECRET_KEY online payment is off and facility administrators confirm bookings instead.
  */
 @Service
 public class PaymentService {
   private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
-  /** Labels shown in the app → PayMongo payment_method_types. */
-  static final Map<String,String> METHODS = Map.of("GCash", "gcash", "Maya", "paymaya", "Credit / debit card", "card", "GrabPay", "grab_pay");
-  static final BigDecimal MIN_AMOUNT = new BigDecimal("20");   // PayMongo's minimum, ₱20
+  static final String PROVIDER = "XENDIT";
+  /** Xendit won't take less than ₱1, and a minute is too little time to pay. */
+  static final BigDecimal MIN_AMOUNT = BigDecimal.ONE;
+  static final long MIN_SECONDS_LEFT = 60;
 
   private final BookingService bookings; private final PaymentRepository payments; private final BookingRepository bookingRepo;
   private final NotificationService notifications; private final AppClock clock; private final ObjectMapper json;
-  private final String secretKey, webhookSecret, frontendUrl; private final RestClient http;
+  private final XenditClient xendit; private final String callbackToken, frontendUrl;
 
   public PaymentService(BookingService bookings, PaymentRepository payments, BookingRepository bookingRepo, NotificationService notifications,
-                        AppClock clock, ObjectMapper json, @Value("${app.paymongo.secret-key:}") String secretKey,
-                        @Value("${app.paymongo.webhook-secret:}") String webhookSecret, @Value("${app.frontend-url}") String frontendUrl){
+                        AppClock clock, ObjectMapper json, XenditClient xendit,
+                        @Value("${app.xendit.callback-token:}") String callbackToken, @Value("${app.frontend-url}") String frontendUrl){
     this.bookings = bookings; this.payments = payments; this.bookingRepo = bookingRepo; this.notifications = notifications;
-    this.clock = clock; this.json = json;
-    this.secretKey = secretKey.trim(); this.webhookSecret = webhookSecret.trim(); this.frontendUrl = frontendUrl.replaceAll("/+$", "");
-    SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
-    f.setConnectTimeout(10000); f.setReadTimeout(15000);
-    this.http = RestClient.builder().baseUrl("https://api.paymongo.com/v1").requestFactory(f)
-      .defaultHeaders(h -> { if (!this.secretKey.isEmpty()) h.setBasicAuth(this.secretKey, ""); })
-      .build();
+    this.clock = clock; this.json = json; this.xendit = xendit;
+    this.callbackToken = callbackToken.trim(); this.frontendUrl = frontendUrl.replaceAll("/+$", "");
   }
 
   public record CheckoutResponse(String checkout_url) {}
 
-  /** True when PAYMONGO_SECRET_KEY is set. Until then players don't pay online; the facility confirms bookings. */
-  public boolean enabled(){ return !secretKey.isEmpty(); }
+  /** FR-027: one payment attempt in the player's payment history. */
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class) @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record PaymentHistoryDto(Long paymentId, Long bookingId, String qrCode, String bookingStatus, String courtName, String facilityName,
+                                  String slotDate, String startTime, String endTime, String method, BigDecimal amount, String status,
+                                  String provider, String providerReference, Instant createdAt, Instant paidAt) {}
+
+  /** True when XENDIT_SECRET_KEY is set. Until then players don't pay online; the facility confirms bookings. */
+  public boolean enabled(){ return xendit.enabled(); }
 
   @Transactional
-  public CheckoutResponse startCheckout(User player, Long bookingId, String methodLabel){
-    if (secretKey.isEmpty()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-      "Online payment isn't set up on this server yet (PAYMONGO_SECRET_KEY is missing). Your booking is still held.");
-    String type = METHODS.get(methodLabel == null ? "" : methodLabel.trim());
-    if (type == null) throw new ApiException(HttpStatus.BAD_REQUEST, "method", "Choose a payment method to continue.");
+  public CheckoutResponse startCheckout(User player, Long bookingId){
+    if (!xendit.enabled()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+      "Online payment isn't set up on this server yet (XENDIT_SECRET_KEY is missing). Your booking is still held; the facility can confirm it.");
     Booking b = bookings.lockMine(player, bookingId);
-    if (b.getStatus() != Booking.Status.PENDING || !b.getPaymentDeadline().isAfter(clock.now()))
-      throw new ApiException(HttpStatus.CONFLICT, "Booking " + b.getQrCode() + " is no longer waiting for payment.");
-    if (b.getTotalFee().compareTo(MIN_AMOUNT) < 0)
-      throw new ApiException(HttpStatus.BAD_REQUEST, "PayMongo can only take payments of ₱20 or more.");
-
     String back = frontendUrl + "/player/checkout/" + b.getId();
-    Map<String,Object> attributes = new LinkedHashMap<>();
-    attributes.put("line_items", List.of(Map.of(
-      "name", b.getCourt().getCourtName() + " · " + BookingService.when(b),
-      "amount", b.getTotalFee().movePointRight(2).longValueExact(), "currency", "PHP", "quantity", 1)));
-    attributes.put("payment_method_types", List.of(type));
-    attributes.put("description", "CourtConnect booking " + b.getQrCode() + " at " + b.getCourt().getFacility().getName());
-    attributes.put("reference_number", b.getQrCode());
-    attributes.put("success_url", back + "?paid=1");
-    attributes.put("cancel_url", back + "?cancelled=1");
-    attributes.put("show_description", true);
-    attributes.put("show_line_items", true);
-    attributes.put("metadata", Map.of("booking_id", String.valueOf(b.getId())));
+    // A previous checkout may have been paid already (callback not here yet): check it before starting another one.
+    // If it was, the booking is now confirmed; send the player to the "back from Xendit" page, which shows that.
+    Optional<Payment> previous = payments.findFirstByBookingOrderByIdDesc(b).filter(p -> p.getStatus() == Payment.Status.PENDING);
+    if (previous.isPresent() && previous.get().getProviderReference() != null) {
+      apply(b, previous.get(), xendit.getInvoice(previous.get().getProviderReference()));
+      if (previous.get().getStatus() == Payment.Status.PAID) return new CheckoutResponse(back + "?paid=1");
+    }
+    long secondsLeft = Duration.between(clock.now(), b.getPaymentDeadline()).getSeconds();
+    if (b.getStatus() != Booking.Status.PENDING || secondsLeft <= 0)
+      throw new ApiException(HttpStatus.CONFLICT, "Booking " + b.getQrCode() + " is no longer waiting for payment.");
+    if (secondsLeft < MIN_SECONDS_LEFT)
+      throw new ApiException(HttpStatus.CONFLICT, "Less than a minute is left to pay for " + b.getQrCode() + ". Book the slot again to get a new hold.");
+    if (b.getTotalFee().compareTo(MIN_AMOUNT) < 0)
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Xendit can only take payments of ₱1 or more.");
 
-    JsonNode session = paymongo(() -> http.post().uri("/checkout_sessions").contentType(MediaType.APPLICATION_JSON)
-      .body(Map.of("data", Map.of("attributes", attributes))).retrieve().body(JsonNode.class));
-    String sessionId = session.path("data").path("id").asText(null);
-    String url = session.path("data").path("attributes").path("checkout_url").asText(null);
-    if (sessionId == null || url == null) throw new ApiException(HttpStatus.BAD_GATEWAY, "PayMongo didn't start the checkout. You haven't been charged. Try again.");
+    // Close the older unpaid checkout so the booking can't be paid twice.
+    previous.filter(p -> p.getStatus() == Payment.Status.PENDING).ifPresent(p -> {
+      p.setStatus(Payment.Status.FAILED);
+      if (p.getProviderReference() != null)
+        try { xendit.expireInvoice(p.getProviderReference()); }
+        catch (ApiException e) { log.warn("Could not close Xendit invoice {}: {}", p.getProviderReference(), e.getMessage()); }
+    });
 
-    payments.findFirstByBookingOrderByIdDesc(b).filter(p -> p.getStatus() == Payment.Status.PENDING).ifPresent(p -> p.setStatus(Payment.Status.FAILED));
-    Payment p = new Payment(b, methodLabel.trim(), b.getTotalFee());
-    p.setPaymongoReference(sessionId);
+    String what =b.getCourt().getCourtName() + " · " + BookingService.when(b);
+    Invoice inv = xendit.createInvoice(
+      b.getQrCode() + "-" + clock.now().getEpochSecond(), b.getTotalFee(),
+      "CourtConnect booking " + b.getQrCode() + ": " + what + " at " + b.getCourt().getFacility().getName(),
+      secondsLeft, back + "?paid=1", back + "?cancelled=1",
+      List.of(Map.of("name", what, "quantity", 1, "price", b.getTotalFee(), "category", "Court booking")));
+    if (inv.id() == null || inv.invoiceUrl() == null)
+      throw new ApiException(HttpStatus.BAD_GATEWAY, "Xendit didn't start the checkout. You haven't been charged. Try again.");
+
+    Payment p = new Payment(b, "Xendit", b.getTotalFee());
+    p.setProviderReference(inv.id());
     payments.save(p);
-    return new CheckoutResponse(url);
+    return new CheckoutResponse(inv.invoiceUrl());
   }
 
-  /** Asks PayMongo whether the booking's latest checkout was paid, and confirms the booking if so. */
+  /** The player is back from Xendit: ask Xendit's API whether the latest checkout was paid (works without a webhook). */
   @Transactional
   public BookingDto verify(User player, Long bookingId){
     Booking b = bookings.lockMine(player, bookingId);
-    Optional<Payment> latest = payments.findFirstByBookingOrderByIdDesc(b);
-    if (latest.isPresent() && latest.get().getStatus() != Payment.Status.PAID && !secretKey.isEmpty() && latest.get().getPaymongoReference() != null) {
-      Payment p = latest.get();
-      JsonNode session = paymongo(() -> http.get().uri("/checkout_sessions/{id}", p.getPaymongoReference()).retrieve().body(JsonNode.class));
-      paidPaymentId(session.path("data")).ifPresent(payId -> settle(b, p, payId));
-    }
+    payments.findFirstByBookingOrderByIdDesc(b)
+      .filter(p -> p.getStatus() == Payment.Status.PENDING && p.getProviderReference() != null && xendit.enabled())
+      .ifPresent(p -> apply(b, p, xendit.getInvoice(p.getProviderReference())));
     return bookings.dto(b);
   }
 
   /**
-   * PayMongo webhook (event checkout_session.payment.paid). The Paymongo-Signature header is checked with the
-   * webhook secret, so nobody else can mark bookings as paid.
+   * The player came back from Xendit without paying (?cancelled=1, e.g. the GCash payment failed or they left).
+   * The open checkout is closed at Xendit and recorded as FAILED; the booking stays Pending so they can try again
+   * before the deadline. If Xendit says it was paid after all, the booking is confirmed instead.
    */
   @Transactional
-  public void webhook(String rawBody, String signatureHeader){
-    if (webhookSecret.isEmpty()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Webhook not configured.");
-    if (!validSignature(rawBody, signatureHeader)) throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid signature.");
-    JsonNode event;
-    try { event = json.readTree(rawBody); } catch (Exception e) { throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid JSON."); }
-    JsonNode attrs = event.path("data").path("attributes");
-    if (!"checkout_session.payment.paid".equals(attrs.path("type").asText())) return;   // other events: nothing to do
-    JsonNode session = attrs.path("data");
-    payments.findByPaymongoReference(session.path("id").asText()).ifPresent(p -> {
-      Booking b = bookingRepo.lockById(p.getBooking().getId()).orElseThrow();
-      paidPaymentId(session).ifPresent(payId -> settle(b, p, payId));
-    });
+  public BookingDto abandon(User player, Long bookingId){
+    Booking b = bookings.lockMine(player, bookingId);
+    payments.findFirstByBookingOrderByIdDesc(b)
+      .filter(p -> p.getStatus() == Payment.Status.PENDING && p.getProviderReference() != null && xendit.enabled())
+      .ifPresent(p -> {
+        apply(b, p, xendit.getInvoice(p.getProviderReference()));
+        if (p.getStatus() != Payment.Status.PENDING) return;
+        Invoice after;
+        try { after = xendit.expireInvoice(p.getProviderReference()); }
+        catch (ApiException e) { after = xendit.getInvoice(p.getProviderReference()); }   // e.g. paid in the meantime
+        apply(b, p, after);
+      });
+    return bookings.dto(b);
   }
 
-  private void settle(Booking b, Payment p, String paymongoPaymentId){
+  /** FR-027: every payment attempt of the player's bookings, newest first. */
+  @Transactional(readOnly = true)
+  public List<PaymentHistoryDto> history(User player){
+    return payments.findByPlayer(player).stream().map(p -> {
+      Booking b = p.getBooking();
+      return new PaymentHistoryDto(p.getId(), b.getId(), b.getQrCode(), b.getStatus().name(), b.getCourt().getCourtName(),
+        b.getCourt().getFacility().getName(), b.getSlotDate().toString(), BookingDtos.hms(b.getStartTime()), BookingDtos.hms(b.getEndTime()),
+        p.getMethod(), p.getAmount(), p.getStatus().name(), p.getProvider(), p.getProviderReference(), p.getCreatedAt(), p.getPaidAt());
+    }).toList();
+  }
+
+  /**
+   * Xendit invoice callback. Rejected unless the x-callback-token header equals XENDIT_CALLBACK_TOKEN; then the invoice
+   * is read again from Xendit's API (the callback body alone is never trusted). Unknown invoices (e.g. the dashboard's
+   * "Test" callback) are acknowledged and ignored.
+   */
+  @Transactional
+  public void webhook(String rawBody, String token){
+    if (callbackToken.isEmpty()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Callback not configured.");
+    if (!StringUtils.hasText(token) || !MessageDigest.isEqual(callbackToken.getBytes(StandardCharsets.UTF_8), token.trim().getBytes(StandardCharsets.UTF_8)))
+      throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid callback token.");
+    JsonNode body;
+    try { body = json.readTree(rawBody); } catch (Exception e) { throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid JSON."); }
+    String invoiceId = body.path("id").asText("");
+    Optional<Payment> found = invoiceId.isEmpty() ? Optional.empty() : payments.findByProviderReference(invoiceId);
+    if (found.isEmpty()) { log.info("Xendit callback for an unknown invoice ({}), ignored.", body.path("status").asText()); return; }
+    Payment p = found.get();
+    Booking b = bookingRepo.lockById(p.getBooking().getId()).orElseThrow();
+    apply(b, p, xendit.enabled() ? xendit.getInvoice(invoiceId) : Invoice.from(body));
+  }
+
+  /** Applies an invoice's status to its payment (and booking). Safe to run more than once. */
+  private void apply(Booking b, Payment p, Invoice inv){
     if (p.getStatus() == Payment.Status.PAID) return;
-    p.markPaid(paymongoPaymentId, clock.now());
+    if (inv.paid()) {
+      if (inv.amount() == null || inv.amount().compareTo(p.getAmount()) != 0) {
+        log.warn("Xendit invoice {} for {} is paid but its amount ({}) isn't the booking fee ({}); not confirmed.", inv.id(), b.getQrCode(), inv.amount(), p.getAmount());
+        return;
+      }
+      p.setMethod(methodLabel(inv));
+      settle(b, p, inv.paymentId() != null ? inv.paymentId() : inv.id(), inv.paidAt());
+    } else if (inv.expired() && p.getStatus() == Payment.Status.PENDING) {
+      p.setStatus(Payment.Status.FAILED);   // the booking stays Pending until its own deadline
+    }
+  }
+
+  private void settle(Booking b, Payment p, String providerPaymentId, Instant paidAt){
+    p.markPaid(providerPaymentId, paidAt != null ? paidAt : clock.now());
     if (!bookings.confirmPaid(b)) {
-      log.warn("Booking {} was paid ({}) but is {} and its slots are taken; it needs a manual refund.", b.getQrCode(), paymongoPaymentId, b.getStatus());
+      p.markRefundDue();   // paid for a booking that can't go ahead: the facility returns it and marks it refunded
+      log.warn("Booking {} was paid ({}) but is {} and its slots are taken; it needs a manual refund.", b.getQrCode(), providerPaymentId, b.getStatus());
       notifications.send(b.getPlayer(), Notification.Type.PAYMENT, "We received your payment for " + b.getQrCode()
         + ", but the booking had already " + (b.getStatus() == Booking.Status.CANCELLED ? "been cancelled" : "expired and the slot was taken")
-        + ". Contact " + b.getCourt().getFacility().getName() + " for a refund (PayMongo ref " + paymongoPaymentId + ").");
+        + ". Contact " + b.getCourt().getFacility().getName() + " for a refund (Xendit ref " + p.getProviderReference() + ").");
       notifications.send(b.getCourt().getFacility().getAdmin(), Notification.Type.PAYMENT, b.getPlayer().getFullName() + " paid for " + b.getQrCode()
-        + " after it was " + b.getStatus().name().toLowerCase() + ". Please refund them (PayMongo ref " + paymongoPaymentId + ").");
+        + " after it was " + b.getStatus().name().toLowerCase() + ". Please return it, then mark it refunded in Booking records (Xendit ref " + p.getProviderReference() + ").");
     }
   }
 
-  /** The id of a paid payment in a checkout session, if any. */
-  private static Optional<String> paidPaymentId(JsonNode session){
-    JsonNode attrs = session.path("attributes");
-    for (JsonNode pay : attrs.path("payments"))
-      if ("paid".equals(pay.path("attributes").path("status").asText())) return Optional.of(pay.path("id").asText());
-    if ("succeeded".equals(attrs.path("payment_intent").path("attributes").path("status").asText()))
-      return Optional.of(attrs.path("payment_intent").path("id").asText());
-    return Optional.empty();
-  }
-
-  /** Header "t=<timestamp>,te=<test signature>,li=<live signature>"; signature = HMAC-SHA256(secret, t + "." + body). */
-  boolean validSignature(String body, String header){
-    if (!StringUtils.hasText(header)) return false;
-    Map<String,String> parts = new HashMap<>();
-    for (String kv : header.split(",")) { String[] x = kv.trim().split("=", 2); if (x.length == 2) parts.put(x[0], x[1]); }
-    String t = parts.get("t"), sig = parts.getOrDefault("li", "").isEmpty() ? parts.get("te") : parts.get("li");
-    if (t == null || sig == null) return false;
-    try {
-      Mac mac = Mac.getInstance("HmacSHA256");
-      mac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-      String expected = HexFormat.of().formatHex(mac.doFinal((t + "." + body).getBytes(StandardCharsets.UTF_8)));
-      return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), sig.getBytes(StandardCharsets.UTF_8));
-    } catch (Exception e) { return false; }
-  }
-
-  private <T> T paymongo(java.util.function.Supplier<T> call){
-    try { return call.get(); }
-    catch (RestClientResponseException e) {
-      log.warn("PayMongo answered {}: {}", e.getStatusCode(), e.getResponseBodyAsString());
-      throw new ApiException(HttpStatus.BAD_GATEWAY, e.getStatusCode().value() == 401
-        ? "PayMongo rejected the server's key. Check PAYMONGO_SECRET_KEY. You haven't been charged."
-        : "PayMongo couldn't process the request. You haven't been charged. Try again.");
-    } catch (RestClientException e) {
-      log.warn("PayMongo unreachable: {}", e.getMessage());
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "PayMongo isn't responding. You haven't been charged. Try again.");
-    }
+  /** Xendit's payment_channel / payment_method → the label players see. */
+  static String methodLabel(Invoice inv){
+    String ch = inv.paymentChannel() == null ? "" : inv.paymentChannel().toUpperCase(Locale.ROOT);
+    String m = inv.paymentMethod() == null ? "" : inv.paymentMethod().toUpperCase(Locale.ROOT);
+    if (ch.equals("GCASH")) return "GCash";
+    if (ch.equals("PAYMAYA") || ch.equals("MAYA")) return "Maya";
+    if (m.equals("CREDIT_CARD") || ch.equals("CREDIT_CARD")) return "Card";
+    return ch.isEmpty() ? "Xendit" : ch.charAt(0) + ch.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
   }
 }

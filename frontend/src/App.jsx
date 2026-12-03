@@ -4,6 +4,8 @@ import { api, getToken, setToken, SESSION_ENDED } from './api'
 import { AuthCtx } from './auth'
 import { ADMIN_SIGN_IN, ROLES, SIGN_IN, homeFor, signInFor } from './roles'
 import { ROLE_ROUTES } from './routes'
+import { forgetPushOnSignOut } from './services/pushService'
+import { NOTIFICATIONS_CHANGED } from './services/notificationService'
 import RequireRole from './components/RequireRole'
 import EmptyState from './components/EmptyState'
 import { ToastProvider } from './components/Toast'
@@ -49,12 +51,21 @@ export default function App() {
    */
   const logout = useCallback(({ message = null, role } = {}) => {
     const r = role ?? userRef.current?.role
+    if (getToken()) forgetPushOnSignOut()   // this device stops getting this user's pushes (sent before the sign-in is cleared)
     setToken(null)
     setUser(null)
     setNotice(message)
     navigate(signInFor(r), { replace: true })
   }, [navigate])
   const updateUser = (changes) => setUser((u) => (u ? { ...u, ...changes } : u))
+
+  // A push arrived (service worker): refresh the unread count in the top bar.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const onMsg = (e) => { if (e.data?.type === 'cc-push') window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED)) }
+    navigator.serviceWorker.addEventListener('message', onMsg)
+    return () => navigator.serviceWorker.removeEventListener('message', onMsg)
+  }, [])
 
   // The backend rejected our token (expired, or signed out everywhere after a password change).
   useEffect(() => {

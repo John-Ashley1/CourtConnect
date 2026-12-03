@@ -31,8 +31,8 @@ export default function Tabs({ tabs, value, onChange, label, idPrefix = 'tab' })
   )
 }
 
-export function TabPanel({ idPrefix = 'tab', value, children }) {
-  return <div role="tabpanel" id={`${idPrefix}-panel`} aria-labelledby={`${idPrefix}-${value}`}>{children}</div>
+export function TabPanel({ idPrefix = 'tab', value, className, children }) {
+  return <div role="tabpanel" id={`${idPrefix}-panel`} aria-labelledby={`${idPrefix}-${value}`} className={className}>{children}</div>
 }
 
 /** Small segmented toggle, e.g. 7 / 30 days. options: [{ value, label }] */

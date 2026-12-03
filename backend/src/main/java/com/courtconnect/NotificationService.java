@@ -5,16 +5,23 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
-/** In-app notifications. Always for the signed-in user (from the JWT). */
+/**
+ * Notifications (FR-048 – FR-051, FR-057, FR-058). Every notification is saved for the in-app list and, when the user
+ * has allowed it on a device, also sent there as a push message through Firebase (FR-055, FR-056) once the change it
+ * describes has been saved.
+ */
 @Service
 public class NotificationService {
-  private final NotificationRepository repo; private final AppClock clock;
-  public NotificationService(NotificationRepository repo, AppClock clock){ this.repo = repo; this.clock = clock; }
+  private final NotificationRepository repo; private final AppClock clock; private final PushService push;
+  public NotificationService(NotificationRepository repo, AppClock clock, PushService push){ this.repo = repo; this.clock = clock; this.push = push; }
 
-  /** Joins the caller's transaction, so a notification is saved only if the change it describes is. */
+  /** Joins the caller's transaction, so a notification (and its push) happens only if the change it describes is saved. */
   @Transactional
   public void send(User to, Notification.Type type, String message){
-    if (to != null) repo.save(new Notification(to, type, message.length() > 500 ? message.substring(0, 497) + "…" : message));
+    if (to == null) return;
+    String text = message.length() > 500 ? message.substring(0, 497) + "…" : message;
+    repo.save(new Notification(to, type, text));
+    push.push(to, title(type), text, link(to, type), type.name().toLowerCase());
   }
 
   @Transactional(readOnly=true)
@@ -32,4 +39,31 @@ public class NotificationService {
 
   @Transactional
   public void markAllRead(User me){ repo.markAllRead(me, clock.now()); }
+
+  // ---------- push wording ----------
+
+  static String title(Notification.Type type){
+    return switch (type) {
+      case BOOKING -> "Booking update";
+      case CANCELLED -> "Booking cancelled";
+      case REMINDER -> "Booking reminder";
+      case PAYMENT -> "Payment update";
+      case GAME -> "Find Players";
+      case CHANGE -> "Schedule change";
+    };
+  }
+
+  /** Where tapping the push opens the app. */
+  static String link(User to, Notification.Type type){
+    String base = to.getRole() == Role.FACILITY_ADMIN ? "/facility" : to.getRole() == Role.SYSTEM_ADMIN ? "/admin" : "/player";
+    if (to.getRole() == Role.PLAYER) {
+      return switch (type) {
+        case BOOKING, CANCELLED, REMINDER, CHANGE -> "/player/bookings";
+        case PAYMENT -> "/player/payments";
+        case GAME -> "/player/my-games";
+      };
+    }
+    if (to.getRole() == Role.FACILITY_ADMIN) return type == Notification.Type.GAME ? base : "/facility/bookings";
+    return base;
+  }
 }

@@ -13,3 +13,6 @@ export const holdSlots = ({ courtId, slotIds }) => request('/bookings', { method
 
 /** Cancels an upcoming Pending/Confirmed booking and releases its slots. POST /api/bookings/{bookingId}/cancel */
 export const cancelBooking = (bookingId) => request(`/bookings/${bookingId}/cancel`, { method: 'POST' })
+
+/** FR-059: the booking's history (status changes, payment, check-in). GET /api/bookings/{bookingId}/history */
+export const getBookingHistory = (bookingId) => request(`/bookings/${bookingId}/history`)

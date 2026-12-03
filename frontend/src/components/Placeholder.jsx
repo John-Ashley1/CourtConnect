@@ -2,7 +2,7 @@ import Icon from './Icon'
 
 /**
  * Dashed box for an external service that isn't connected yet
- * (PayMongo checkout, camera QR scan, weather, push permission, photo upload, PDF export…).
+ * (Xendit checkout, camera QR scan, weather, push permission, photo upload, PDF export…).
  */
 export default function Placeholder({ icon = 'clock', title, children, action, style }) {
   return (

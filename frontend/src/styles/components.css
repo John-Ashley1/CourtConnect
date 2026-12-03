@@ -47,7 +47,7 @@ button.chip { cursor: pointer; }
 
 /* ---------- Table ---------- */
 .tblw { overflow-x: auto; border: 1px solid var(--cc-line); border-radius: 14px; background: #fff; }
-.tblw:focus-visible { outline: 3px solid #99F6E4; }
+.tblw:focus-visible { outline: 3px solid #0F766E; }
 .tbl { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 720px; }
 .tbl caption { text-align: left; padding: 12px 14px 0; font-weight: 700; }
 .tbl th { text-align: left; font-size: 12px; color: var(--cc-muted); font-weight: 700; padding: 12px 14px; border-bottom: 1px solid var(--cc-line); background: #FAFCFB; white-space: nowrap; }
@@ -99,16 +99,8 @@ button.s-av:hover { background: #ECFDF5; }
 .qr { display: inline-flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px; background: #fff; border: 1px solid var(--cc-line); border-radius: 14px; }
 .qr figcaption { font: 700 14px var(--cc-font); letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 
-/* ---------- Map placeholder ---------- */
-.mapbox { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid #CFE3DE; background-color: #E7F2EF;
-  background-image: linear-gradient(#D7E9E4 1px, transparent 1px), linear-gradient(90deg, #D7E9E4 1px, transparent 1px); background-size: 40px 40px; }
-.map-note { position: absolute; left: 12px; top: 12px; right: 12px; display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: rgba(255, 255, 255, .92); border: 1px solid #CFE3DE; border-radius: 10px; font-size: 13px; color: var(--cc-muted); }
-.map-note b { color: var(--cc-navy); }
-.pin { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; gap: 2px; background: none; border: 0; cursor: pointer; padding: 0; min-width: 44px; min-height: 44px; justify-content: flex-end; color: var(--cc-green); }
-.pin .pl { background: #fff; border: 1px solid var(--cc-line-2); border-radius: 8px; padding: 2px 8px; font: 700 11.5px var(--cc-font); color: var(--cc-navy); white-space: nowrap; box-shadow: 0 2px 6px rgba(11, 37, 69, .12); }
-.pin.on { color: var(--cc-navy); }
-.pin.on .pl { background: var(--cc-navy); color: #fff; border-color: var(--cc-navy); }
-.pin:focus-visible { outline: 3px solid #99F6E4; border-radius: 8px; }
+/* ---------- Map box (Leaflet map or its loading / unavailable message) ---------- */
+.mapbox { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid #CFE3DE; background-color: #E7F2EF; }
 
 /* ---------- Placeholder for external services not built yet ---------- */
 .ph-box { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; text-align: center; border: 2px dashed var(--cc-line-2); border-radius: 14px; background: #FBFDFC; color: var(--cc-muted); font-size: 13.5px; line-height: 1.5; padding: 20px; }
@@ -138,7 +130,6 @@ button.s-av:hover { background: #ECFDF5; }
 /* ---------- Step (e): responsive + accessibility ---------- */
 /* Keep absolutely positioned helpers (e.g. visually hidden captions) inside scrolling tables. */
 .tblw { position: relative; }
-.pin .pl { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .nowrap-row > .inp { flex: 1; min-width: 0; }
 
 /* Phones: fit the top bar in 390px — logo mark only. */
@@ -169,13 +160,78 @@ button.s-av:hover { background: #ECFDF5; }
 
 /* Read-only fields (e.g. the permanent email on Profile) */
 .inp.inp-readonly { background: #F3F6F5; color: var(--cc-muted); cursor: default; }
-.inp.inp-readonly:focus { outline: 3px solid #99F6E4; border-color: var(--cc-line-2); }
+.inp.inp-readonly:focus { outline: 3px solid #0F766E; border-color: var(--cc-line-2); }
 
 /* ---------- Password field with show/hide (eye) button ---------- */
 .pw-wrap { position: relative; }
 .inp.pw-input { padding-right: 52px; }
 .pw-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 44px; height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--cc-muted); cursor: pointer; }
 .pw-toggle:hover { background: #EEF8F6; color: var(--cc-navy); }
-.pw-toggle:focus-visible { outline: 3px solid #99F6E4; outline-offset: 0; color: var(--cc-navy); }
+.pw-toggle:focus-visible { outline: 3px solid #0F766E; outline-offset: 0; color: var(--cc-navy); }
 /* Hide the browser's own reveal button (Edge) so there's only one eye. */
 .pw-input::-ms-reveal, .pw-input::-ms-clear { display: none; }
+
+/* ---------- OpenStreetMap / Leaflet map (FR-029 – FR-034) ---------- */
+/* Own stacking context: Leaflet's panes use z-index 400–1000, which must stay under the top bar, menu and dialogs. */
+.lmap { isolation: isolate; z-index: 0; }
+.lmap .leaflet-container { font: inherit; background: #E7F2EF; }
+.lmap .leaflet-container a.btn.pri, .lmap .leaflet-container a.btn.pri:hover { color: #fff; }
+.lmap .leaflet-marker-icon:focus-visible { outline: 3px solid var(--cc-navy); outline-offset: 2px; border-radius: 4px; }
+.lmap .leaflet-control-attribution { font-size: 11px; }
+/* Selected / highlighted facility: darker with a glow. Approximate location: orange marker. */
+.cc-pin-on { filter: brightness(.8) drop-shadow(0 0 6px rgba(11, 37, 69, .75)); }
+.cc-pin-approx { filter: hue-rotate(165deg) saturate(2.2) brightness(1.1); }
+.cc-pin-approx.cc-pin-on { filter: hue-rotate(165deg) saturate(2.2) brightness(.9) drop-shadow(0 0 6px rgba(11, 37, 69, .75)); }
+.map-msg { display: flex; align-items: center; justify-content: center; }
+.map-unavailable { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 1001; margin: 0; padding: 6px 10px; border-radius: 8px;
+  background: rgba(255, 255, 255, .96); border: 1px solid #FECACA; color: #7F1D1D; font-size: 12.5px; text-align: center; }
+.map-pop { display: flex; flex-direction: column; gap: 4px; }
+.map-pop-title { font-size: 14.5px; color: var(--cc-navy); }
+.map-pop-approx { color: #9A3412; margin: 0; }
+.map-pop-list { max-height: 210px; overflow-y: auto; margin-top: 4px; }
+.map-pop-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid #EEF2F1; }
+.map-pop-list .badge { margin-top: 4px; }
+.map-pop-list p { margin: 2px 0 0; }
+.map-pop-dir { font-weight: 600; margin-top: 4px; }
+.lmap .leaflet-popup-content { margin: 12px 14px; line-height: 1.35; }
+.approx-tag { color: #9A3412; }
+
+/* ---------- Weather (FR-036 – FR-040) ---------- */
+.weather { display: flex; flex-direction: column; gap: 12px; }
+.weather-now { display: flex; align-items: center; gap: 12px; }
+/* OpenWeatherMap icons are mostly white: show them on a blue tile so clouds stay visible. */
+.weather-icon { flex: none; background: linear-gradient(135deg, #5FA8D3, #2F6F9F); border-radius: 12px; }
+.weather-temp { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1; margin: 0; }
+.weather-temp span { font-size: 18px; font-weight: 700; margin-left: 1px; }
+.weather-cond { margin: 4px 0 2px; }
+.weather-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.weather-stat { display: grid; grid-template-columns: 16px 1fr; column-gap: 8px; align-items: center; padding: 8px 10px;
+  border: 1px solid var(--cc-line); border-radius: 10px; background: #FAFCFB; }
+.weather-stat svg { grid-row: span 2; color: var(--cc-green); }
+.weather-stat dt { font-size: 12px; color: var(--cc-muted); }
+.weather-stat dd { margin: 0; font-size: 14px; font-weight: 700; }
+.weather-warn { display: flex; gap: 8px; align-items: center; margin: 0; padding: 8px 10px; border-radius: 10px;
+  background: #FFFBEB; border: 1px solid #FDE68A; color: #78350F; font-size: 13px; line-height: 1.35; }
+.weather-warn svg { flex: none; }
+.weather-more { border: 1px solid var(--cc-line); border-radius: 10px; overflow: hidden; }
+.weather-toggle { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px;
+  border: 0; background: #fff; font: 600 13.5px var(--cc-font); color: var(--cc-navy); cursor: pointer; }
+.weather-toggle:hover { background: #F4FAF8; }
+.weather-toggle svg { transition: transform .15s; color: var(--cc-muted); }
+.weather-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.weather-day { display: flex; gap: 6px; overflow-x: auto; padding: 8px; border-top: 1px solid var(--cc-line); background: #FAFCFB; }
+.weather-day li { flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 60px; padding: 6px 4px; border-radius: 8px; }
+.weather-day li.on { background: #fff; box-shadow: inset 0 0 0 2px var(--cc-green); }
+.rain-text { color: #1D4ED8; font-weight: 600; }
+.weather-credit { margin: 0; font-size: 12px; color: var(--cc-muted); }
+.weather-credit a { color: var(--cc-muted); }
+.weather-note { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--cc-muted); font-size: 14px; }
+.weather-note svg { flex: none; }
+.weather-note-box { min-height: 120px; justify-content: center; text-align: left; padding: 16px; border: 1px dashed var(--cc-line-2); border-radius: 12px; background: #FAFCFB; }
+.weather-line { display: flex; align-items: center; gap: 6px; margin: 0; }
+.weather-line .weather-icon { border-radius: 8px; }
+
+/* ---------- Push notification settings (FR-055, FR-056) ---------- */
+.push-settings .banner { align-items: center; flex-wrap: wrap; }
+.push-settings .banner > span { flex: 1 1 260px; }
+.push-actions { gap: 8px; }

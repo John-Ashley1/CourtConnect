@@ -12,6 +12,7 @@
   --cc-mint: #CCFBF1;
   --cc-red: #B91C1C;
   --cc-font: Inter, system-ui, -apple-system, sans-serif;
+  --cc-topbar-h: 64px; /* the sticky sidebar and panels sit right below the top bar */
 }
 
 /* ---------- Base ---------- */
@@ -20,7 +21,9 @@ body { margin: 0; font-family: var(--cc-font); color: var(--cc-navy); background
 h1, h2, h3, p { margin: 0; }
 a { color: #0F766E; }
 a:hover { color: #0B5D56; }
-:focus-visible { outline: 3px solid #99F6E4; outline-offset: 2px; }
+/* Keyboard focus: dark teal ring (≥ 3:1 against white and the light page background); navy on the teal top bar. */
+:focus-visible { outline: 3px solid #0F766E; outline-offset: 2px; }
+.topbar :focus-visible { outline-color: var(--cc-navy); }
 .muted { color: var(--cc-muted); }
 .row-gap { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 
@@ -42,7 +45,7 @@ a:hover { color: #0B5D56; }
 .lbl { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 .lbl .muted { font-weight: 500; }
 .inp { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--cc-line-2); border-radius: 10px; font: 14px var(--cc-font); color: var(--cc-navy); background: #fff; }
-.inp:focus { outline: 3px solid #99F6E4; outline-offset: 0; border-color: var(--cc-green); }
+.inp:focus { outline: 3px solid #0F766E; outline-offset: 0; border-color: var(--cc-green); }
 .inp.bad { border-color: var(--cc-red); background: #FFFBFB; }
 .ferr { color: var(--cc-red); font-size: 12.5px; margin-top: 6px; font-weight: 500; }
 .hint { color: var(--cc-muted); font-size: 12.5px; margin-top: 6px; }
@@ -71,7 +74,7 @@ a:hover { color: #0B5D56; }
 
 /* ---------- Teal top bars (app + landing) ---------- */
 .topbar, .site-bar { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 24px; background: var(--cc-teal); color: var(--cc-navy); }
-.topbar { position: sticky; top: 0; z-index: 30; }
+.topbar { position: sticky; top: 0; z-index: 30; height: var(--cc-topbar-h); min-height: 0; }
 .topbar-gap { flex: 1; }
 .iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, .35); color: var(--cc-navy); cursor: pointer; text-decoration: none; flex: none; }
 .iconbtn:hover { background: rgba(255, 255, 255, .6); color: var(--cc-navy); }
@@ -84,7 +87,10 @@ a:hover { color: #0B5D56; }
 .who-text span { font-size: 12px; }
 .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--cc-navy); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex: none; }
 .shell-body { flex: 1; display: flex; min-height: 0; }
-.side { flex: 0 0 232px; background: #fff; border-right: 1px solid var(--cc-line); padding: 12px 12px 24px; }
+/* Desktop: the sidebar stays in place below the top bar; its own menu scrolls if it's taller than the screen. */
+.side { flex: 0 0 232px; background: #fff; border-right: 1px solid var(--cc-line); padding: 12px 12px 24px;
+  position: sticky; top: var(--cc-topbar-h); align-self: flex-start; height: calc(100vh - var(--cc-topbar-h)); overflow-y: auto; overscroll-behavior: contain; }
+.side-backdrop { display: none; }
 .side-group { font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--cc-muted); margin: 18px 12px 6px; }
 .side-link { display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 12px; border-radius: 10px; color: var(--cc-navy); text-decoration: none; font-weight: 500; font-size: 14px; }
 .side-link:hover { background: #EEF8F6; color: var(--cc-navy); }
@@ -230,13 +236,24 @@ main:focus { outline: none; }
 .readonly { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; }
 
 /* ---------- Phone and small tablet ---------- */
-@media (max-width: 860px) {
+/* Laptop widths: a little less side padding so two-column pages keep room. */
+@media (max-width: 1279px) { .page { padding-left: 24px; padding-right: 24px; } }
+
+/* ---------- Tablet and phone: the sidebar becomes a slide-in menu ---------- */
+@media (max-width: 1023px) {
   .menu-btn { display: inline-flex; }
+  /* align-self reset: browsers apply it to fixed boxes too, and flex-start would shrink the menu to its content. */
+  .side { position: fixed; top: var(--cc-topbar-h); left: 0; bottom: 0; z-index: 26; width: min(300px, 86vw); height: auto; align-self: auto;
+    padding: 4px 12px 24px; border-right: 1px solid var(--cc-line); box-shadow: 8px 0 24px rgba(11, 37, 69, .16);
+    transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; }
+  .side.open { transform: none; visibility: visible; transition: transform .2s ease, visibility 0s; }
+  .side-backdrop { display: block; position: fixed; inset: var(--cc-topbar-h) 0 0 0; z-index: 25; background: rgba(11, 37, 69, .4);
+    opacity: 0; visibility: hidden; transition: opacity .2s, visibility 0s linear .2s; }
+  .side-backdrop.open { opacity: 1; visibility: visible; transition: opacity .2s, visibility 0s; }
+}
+
+@media (max-width: 860px) {
   .topbar { padding: 10px 16px; gap: 8px; }
-  /* Sidebar stacks above the page content; the menu button shows/hides it. */
-  .shell-body { flex-direction: column; }
-  .side { display: none; flex: none; width: 100%; border-right: 0; border-bottom: 1px solid var(--cc-line); padding: 4px 16px 14px; }
-  .side.open { display: block; }
   .who-text { display: none; }
   .page { padding: 20px 16px 40px; }
   .page-head h1 { font-size: 24px; }
@@ -265,4 +282,4 @@ main:focus { outline: none; }
   .who-text { display: none; }  .brand-word { font-size: 17px; }
   .site-actions .btn { padding: 0 12px; }
 }
-@media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .side, .side.open, .side-backdrop, .side-backdrop.open { transition: none; } }

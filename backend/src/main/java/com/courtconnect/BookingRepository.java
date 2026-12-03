@@ -23,6 +23,20 @@ public interface BookingRepository extends JpaRepository<Booking,Long> {
   @Query("select b from Booking b join fetch b.court c join fetch c.facility f join fetch b.player where f.admin = :admin order by b.slotDate, b.startTime")
   List<Booking> findByFacilityAdmin(User admin);
 
+  /** System-wide summaries (FR-066): every booking on these dates, with court and facility. */
+  @Query("select b from Booking b join fetch b.court c join fetch c.facility where b.slotDate between :from and :to")
+  List<Booking> findInRange(java.time.LocalDate from, java.time.LocalDate to);
+
+  /** FR-050: confirmed bookings on these dates that haven't had their reminder yet. */
+  @Query("select b from Booking b join fetch b.court c join fetch c.facility join fetch b.player where b.status = com.courtconnect.Booking.Status.CONFIRMED "
+    + "and b.reminderSentAt is null and b.slotDate between :from and :to")
+  List<Booking> findDueForReminder(java.time.LocalDate from, java.time.LocalDate to);
+
+  /** FR-049: a court's upcoming Pending/Confirmed bookings (from today on). */
+  @Query("select b from Booking b join fetch b.player where b.court = :court and b.status in (com.courtconnect.Booking.Status.PENDING, com.courtconnect.Booking.Status.CONFIRMED) "
+    + "and b.slotDate >= :today order by b.slotDate, b.startTime")
+  List<Booking> findActiveFrom(Court court, java.time.LocalDate today);
+
   @Query("select b.id from Booking b where b.status = :status and b.paymentDeadline < :now")
   List<Long> findIdsDueBefore(Booking.Status status, Instant now);
 

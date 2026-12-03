@@ -29,6 +29,10 @@ public class BookingController {
   @PostMapping("/api/bookings") @ResponseStatus(HttpStatus.CREATED) @PreAuthorize("hasRole('PLAYER')")
   public BookingDto hold(@AuthenticationPrincipal User me, @Valid @RequestBody HoldRequest r){ expiry.run(); return bookings.hold(me, r); }
 
+  /** FR-059: the booking's history (status changes, payment, check-in). */
+  @GetMapping("/api/bookings/{bookingId}/history") @PreAuthorize("hasRole('PLAYER')")
+  public List<BookingService.EventDto> history(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ return bookings.historyForPlayer(me, bookingId); }
+
   @PostMapping("/api/bookings/{bookingId}/cancel") @PreAuthorize("hasRole('PLAYER')")
   public BookingDto cancel(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ expiry.run(); return bookings.cancelMine(me, bookingId); }
 
@@ -37,13 +41,20 @@ public class BookingController {
   @GetMapping("/api/facility-bookings") @PreAuthorize("hasRole('FACILITY_ADMIN')")
   public List<BookingDto> facilityBookings(@AuthenticationPrincipal User me, @RequestParam(required=false) String q,
       @RequestParam(required=false) String status, @RequestParam(required=false) Long facilityId,
-      @RequestParam(defaultValue="upcoming") String period){
+      @RequestParam(defaultValue="upcoming") String period, @RequestParam(required=false) String payment){
     expiry.run();
-    return bookings.listForFacility(me, q, status, facilityId, period);
+    return bookings.listForFacility(me, q, status, facilityId, period, payment);
   }
+
+  @GetMapping("/api/facility-bookings/{bookingId}/history") @PreAuthorize("hasRole('FACILITY_ADMIN')")
+  public List<BookingService.EventDto> facilityHistory(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ return bookings.historyForFacility(me, bookingId); }
 
   @PostMapping("/api/facility-bookings/{bookingId}/confirm") @PreAuthorize("hasRole('FACILITY_ADMIN')")
   public BookingDto facilityConfirm(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ expiry.run(); return bookings.confirmForFacility(me, bookingId); }
+
+  /** Refunds are manual (FR-075): the administrator marks a cancelled paid booking's payment as returned. */
+  @PostMapping("/api/facility-bookings/{bookingId}/refund") @PreAuthorize("hasRole('FACILITY_ADMIN')")
+  public BookingDto facilityRefund(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ return bookings.markRefunded(me, bookingId); }
 
   @PostMapping("/api/facility-bookings/{bookingId}/cancel") @PreAuthorize("hasRole('FACILITY_ADMIN')")
   public BookingDto facilityCancel(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ expiry.run(); return bookings.cancelForFacility(me, bookingId); }

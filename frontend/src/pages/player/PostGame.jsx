@@ -23,8 +23,10 @@ const SKILLS = ['Any level', 'Beginner', 'Intermediate', 'Advanced']
 const HOURS = Array.from({ length: 17 }, (_, i) => 6 + i) // 6 AM … 10 PM
 const hourLabel = (h) => fmtTime(`${String(h).padStart(2, '0')}:00:00`)
 const EMPTY = { title: '', sport: '', date: '', start: '17', end: '19', loc: '', locText: '', need: '4', skill: 'Any level' }
+/** Server field names → this form's fields (the server checks the same rules again). */
+const SERVER_FIELDS = { title: 'title', sport_type: 'sport', game_schedule: 'date', duration_minutes: 'end', location: 'loc', max_players: 'need', skill_level: 'skill' }
 
-/** player-post-game: form with validation and live preview. ?bookingId= pre-fills from a booking. */
+/** player-post-game (FR-041, FR-042, FR-047): form with validation and live preview. ?bookingId= pre-fills from a booking. */
 export default function PostGame() {
   const [params] = useSearchParams()
   const bookingId = params.get('bookingId')
@@ -104,7 +106,8 @@ function PostGameForm({ courts, booking }) {
       toast('Game posted.')
       window.scrollTo(0, 0)
     } catch (ex) {
-      if (Object.keys(ex.fieldErrors ?? {}).length) setErr(ex.fieldErrors)
+      const fe = Object.fromEntries(Object.entries(ex.fieldErrors ?? {}).map(([k, v]) => [SERVER_FIELDS[k] ?? k, v]))
+      if (Object.keys(fe).length) setErr(fe)
       toast(ex.offline ? 'The server didn’t respond. Your game wasn’t posted. Try again.' : ex.message, 'err')
     } finally { setBusy(false) }
   }

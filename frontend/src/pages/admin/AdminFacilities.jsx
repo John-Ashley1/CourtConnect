@@ -70,8 +70,9 @@ export default function AdminFacilities() {
                     <p className="small mt-4"><b>Contact:</b> {sel.phone}{sel.admin && <> · {sel.admin.email}</>}</p>
                     <p className="muted xsmall mt-4">Registered {registered(sel.created_at)}</p>
                     <div className="mt-12">
-                      <MapView height={160} label={`Map showing ${sel.name}`} selectedId={sel.facility_id}
-                        markers={[{ id: sel.facility_id, label: sel.name, latitude: sel.latitude, longitude: sel.longitude }]} />
+                      <MapView height={180} interactive={false} label={`Map showing ${sel.name}`}
+                        markers={[{ id: sel.facility_id, label: sel.name, latitude: sel.latitude, longitude: sel.longitude, approximate: sel.geocoded === false }]} />
+                      {sel.geocoded === false && <p className="xsmall approx-tag mt-4">Location is approximate (address not found on OpenStreetMap).</p>}
                     </div>
                   </>}
                 </Card>

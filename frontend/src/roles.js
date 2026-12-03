@@ -22,6 +22,7 @@ export const ROLES = {
         items: [
           { label: 'Find courts', path: '/player/courts', icon: 'pin', match: ['/player/checkout'] },
           { label: 'My bookings', path: '/player/bookings', icon: 'ticket' },
+          { label: 'Payments', path: '/player/payments', icon: 'card' },
         ],
       },
       {

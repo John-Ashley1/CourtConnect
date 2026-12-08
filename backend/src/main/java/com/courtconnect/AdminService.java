@@ -47,6 +47,12 @@ public class AdminService {
       try { status = User.Status.valueOf(c.status().trim().toUpperCase(Locale.ROOT)); }
       catch (IllegalArgumentException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "status", "Choose ACTIVE or DEACTIVATED."); }
     }
+    // Data integrity: every facility keeps a facility administrator who can manage it (there is no "transfer facility").
+    if (u.getRole() == Role.FACILITY_ADMIN && role != Role.FACILITY_ADMIN) {
+      int managed = facilities.findByAdminOrderByIdAsc(u).size();
+      if (managed > 0) throw new ApiException(HttpStatus.CONFLICT, u.getFullName() + " manages " + managed
+        + (managed == 1 ? " facility" : " facilities") + ", so their role can't change. To stop their access, deactivate the account instead.");
+    }
     boolean losesAdmin = u.getRole() == Role.SYSTEM_ADMIN && u.isActive() && (role != Role.SYSTEM_ADMIN || status == User.Status.DEACTIVATED);
     if (losesAdmin && activeSystemAdmins() <= 1)
       throw new ApiException(HttpStatus.CONFLICT, "CourtConnect needs at least one active system administrator.");

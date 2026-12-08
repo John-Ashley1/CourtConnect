@@ -184,10 +184,6 @@ main:focus { outline: none; }
 .card-head h2 { font-size: 17px; font-weight: 700; }
 .card-head a { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .card-text { font-size: 14px; }
-.later { display: flex; gap: 12px; align-items: flex-start; padding: 14px; border: 1.5px dashed var(--cc-line-2); border-radius: 12px; background: #FBFDFC; }
-.later-icon { width: 40px; height: 40px; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: var(--cc-mint); color: var(--cc-green); flex: none; }
-.later b { font-size: 14px; }
-.later p { color: var(--cc-muted); font-size: 13.5px; line-height: 1.5; margin-top: 2px; }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
 .kpi { background: #fff; border: 1px solid var(--cc-line); border-radius: 14px; padding: 18px; }
 .kpi span { font-size: 13px; color: var(--cc-muted); font-weight: 600; }

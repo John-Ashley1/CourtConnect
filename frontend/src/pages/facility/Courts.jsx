@@ -116,7 +116,7 @@ export default function Courts() {
                 </div>
                 <Input id="ct-photo_url" label="Photo link (optional)" type="url" inputMode="url" placeholder="https://…/court.jpg" maxLength={500}
                   value={f.photo_url} onChange={set('photo_url')} error={err.photo_url}
-                  hint="A link to a photo of the court. Players see it on the court’s page. Uploading photos directly comes later." />
+                  hint="A link to a photo of the court. Players see it on the court’s page." />
                 <div className="row-wrap">
                   <Button type="submit" busy={busy}>{form === 'new' ? 'Add court' : 'Save changes'}</Button>
                   <Button variant="sec" onClick={() => setForm(null)} disabled={busy}>Cancel</Button>

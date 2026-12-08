@@ -95,3 +95,21 @@ PLAYER, FACILITY_ADMIN, SYSTEM_ADMIN. Self-registration creates players only. Th
 
 ## Database design
 See `docs/ERD.md` for the entity relationship diagram and `docs/sql/` for the tables added in each increment.
+
+## Current phase: Project Hardening (due Dec 10, 12:59 AM)
+No new features. Only fix issues, validation, security, data integrity, external-integration resilience and tests for
+what already exists. Work only on the current git branch's area.
+
+## Branch workflow
+Each task gets its own branch from `develop`:
+
+```bash
+git checkout develop
+git pull
+git checkout -b <branch-name>
+# ... Claude Code does the work, you test ...
+git add -A
+git commit -m "<clear message>"
+git push -u origin <branch-name>
+```
+

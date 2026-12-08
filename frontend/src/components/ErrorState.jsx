@@ -4,7 +4,7 @@ import LaterIncrement from './LaterIncrement'
 
 /**
  * Shown when a page's data can't be loaded. `error` is the ApiError from a service:
- *  - notBuilt (the feature's API doesn't exist yet) → "Available in a later increment"
+ *  - notBuilt (the feature's API doesn't exist yet) → "Not available yet"
  *  - offline → "can't reach the server" with Try again
  *  - anything else → the server's message with Try again
  */

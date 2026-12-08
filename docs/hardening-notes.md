@@ -549,3 +549,70 @@ Every outside service the **backend** calls has a connect and a read timeout set
    - The log shows `service=SMTP op=send-reset-email status=MailAuthenticationException … to=a***@…`, and **no** reset link.
    - Asking again within 60 s sends nothing, and the answer is the same.
 7. **Unknown email:** Forgot password with an email that has no account → the same message, just as fast.
+
+---
+
+## 6. Automated tests
+
+**Run:** `cd backend` then `./mvnw test` (Windows: `.\mvnw.cmd test`).
+- No environment variables are needed.
+- An in-memory H2 database is used (PostgreSQL mode), never Supabase.
+- No outside service is called. See README, "How to run the backend tests".
+
+**Result:** **21 classes, 100 tests, 0 failures, 0 errors** (`BUILD SUCCESS`).
+- The concurrent double-booking test was also run 3 extra times on its own; it passed every time.
+- No test found a bug in this branch, so no application code changed.
+
+**Tools:**
+- JUnit 5, Spring Boot Test (`@SpringBootTest`) and MockMvc. Every request goes through the real security filter, validation, controllers, services and database.
+- Mockito `@MockBean` for the geocoder and, in some classes, the Xendit client.
+- A local stand-in HTTP server for outside services.
+
+### 6.1 Core booking feature: `CoreBookingFeatureTest` (new, 10 tests)
+Xendit and OpenWeatherMap are switched **on** in this class, with test key values and 500 ms timeouts. Both point to a local stand-in server that answers **503** or answers too slowly (after 3 s), so the real clients, timeouts and error handling run.
+
+| # | Requirement | Test | What it checks | Result |
+|---|---|---|---|---|
+| 1 | Valid request | `bookingAnAvailableSlotIsCreated` | `POST /api/bookings` on a free slot → **201**: status PENDING, a `CC-…` reference and the server-computed fee. The slot becomes PENDING (held), and the booking shows in My bookings. | Pass |
+| 2 | Invalid request | `invalidBookingRequestIs400WithFieldErrors` | Empty body → **400** with `fieldErrors.courtId` "Choose a court." and `fieldErrors.slotIds` "Pick at least one time slot.". Five slots → 400 "You can book up to 4 slots at a time.". Malformed JSON → 400. Nothing is booked. | Pass |
+| 3 | Unauthenticated | `bookingWithoutSigningInIs401` | No token → **401** "Sign in to continue.". A forged token → 401. Checkout without a token → 401. The slot stays AVAILABLE. | Pass |
+| 4 | Another user's record | `anotherUsersBookingAndPaymentAreNotFound` | Another player: view, history, cancel, checkout and verify payment all → **404**. Another facility's admin confirming → 404. The other player's payment list is empty, and the booking is untouched. | Pass |
+| 5 | External failure: Xendit | `xenditDownOrSlowGivesAClearErrorAndNoCharge` | Xendit 503, then Xendit too slow → **502** "Online payment is unavailable right now. Try again later or ask the facility…", returned in under 2 s (the timeout works). No payment is recorded. The booking and slot stay held (PENDING), and the rest of the API keeps working. | Pass |
+| 5b | External failure: OpenWeatherMap | `weatherDownOrSlowIsForecastUnavailableAndBookingStillWorks` | Weather 503, then too slow → **200** with status `UNAVAILABLE` and "Forecast unavailable…", no 500. Booking the outdoor court still works. | Pass |
+| 6 | Double booking | `doubleBookingIs409` | A second player booking a held slot → **409** "Sorry, the … slot was just taken or isn't available…". Booking it again yourself → 409. | Pass |
+| 6b | Double booking at the same moment | `simultaneousBookingsOfTheSameSlotGiveExactlyOneBooking` | Two players press Book on the same free slot in parallel threads → exactly one **201** and one **409**, thanks to the row lock on the slots and the unique slot constraint. | Pass |
+| 7 | Cancel rules | `cancelRules` | Own upcoming booking → 200 CANCELLED, and the slot is AVAILABLE again; another player can then book it. Cancelling twice → **409** "already cancelled". A booking that has already started → 409 "already started", for the player and the facility. The facility can cancel an upcoming booking at its own court. | Pass |
+| 8 | Role check | `playersCantUseFacilityAdminEndpointsAndAdminsCantBook` | Player calls booking records, confirm, facility cancel or block slot → **403**. A facility admin calling `POST /api/bookings` → 403. The booking is unchanged; the facility admin can then confirm it (200 CONFIRMED). | Pass |
+
+### 6.2 Other booking and payment tests (already there, still passing)
+
+| Class | Tests | What they check | Result |
+|---|---|---|---|
+| `BookingFlowTest` | `fullBookingFlow`, `onlyOnePlayerGetsASlot` | Search → slots → book → confirm → My bookings end to end; one slot, one winner | Pass |
+| `BookingRulesTest` | `doubleBookingIsRefusedWithAClearMessage`, `selectionRules`, `slotThatAlreadyStartedCannotBeBooked`, `feeIsRateTimesHoursComputedByTheServer`, `unpaidLimitRolesAndPrivacy`, `databaseRefusesAHeldSlotWithoutABooking`, `paymentConfigSaysOnlinePaymentIsOff` | Consecutive slots on one court only, at most 4; past slots refused; the fee is never taken from the client; at most 3 unpaid holds; database check on slot holders | Pass |
+| `BookingHistoryCancelTest` | `playerCancelsEligibleBookingAndTheSlotIsFreedForOthers`, `bookingsThatArentEligibleCantBeCancelled`, `historyKeepsCurrentAndPreviousBookingsAndIsPrivate`, `facilityRecordsShowOnlyOwnFacilitiesWithSearchAndStatusFilter` | Cancel and free the slot; ineligible cancels → 409; history is private; records are limited to the admin's own facilities | Pass |
+| `FacilityReviewTest` | `facilityConfirmsAPendingBooking`, `cannotConfirmExpiredOrCancelled`, `facilityCancelsPendingAndConfirmedBookings`, `blockAndUnblockWithAReason`, `autoReleaseOnlyExpiresOverdueHolds` | Facility confirm, cancel, block/unblock; holds expire only after their deadline | Pass |
+| `XenditPaymentTest` | `checkoutThenPaidOnReturn`, `wrongAmountIsNotConfirmed`, `expiredCheckoutFailsAndBookingExpiresAtItsDeadline`, `backWithoutPayingClosesCheckoutAsFailed`, `callbackIsVerifiedWithTokenAndApi`, `paidJustAfterExpiryStillConfirmsWhenSlotIsFree`, `cancelledPaidBookingIsRefundDueUntilFacilityMarksItRefunded`, `facilityCancellingPaidBookingAlsoOwesRefund`, `unpaidCancelledBookingShowsNoPayment`, `othersCannotSeeOrPayMyBooking`, `withoutKeyOnlinePaymentIsOffAndFacilityConfirms` | Online payment with Xendit mocked: paid, wrong amount, expired, abandoned, webhook token, idempotent checkout, refunds, privacy, no key | Pass |
+| `XenditClientTest` | `createsInvoiceWithGcashMayaAndCards`, `readsPaidInvoiceAndExpires`, `errorsBecomeFriendlyMessages` | The real Xendit client against a stand-in: request format, Basic auth, parsing; 401/400 → the payment message with no key in it | Pass |
+| `IntegrationResilienceTest` | `xenditSlowDownOrGarbageGivesThePaymentMessage`, `weatherSlowDownOrGarbageIsForecastUnavailable`, `geocodingFailureMeansApproximateLocationWithoutWaitingTwice`, `resetEmailFailureIsLoggedWithoutTheLink` | Each outside service slow, down or returning garbage: fallback message, timeout respected, safe log line (section 5) | Pass |
+| `CheckInTest` | `checksInOnceInsideTheWindow`, `refusesWrongStatusDayOrTime`, `verifiesCodesOnlyAtOwnFacility` | QR check-in once, only within the window, only at the admin's own facility | Pass |
+| `DataIntegrityTest` | `growingListsArePaged`, `databaseConstraints`, `removingACourtKeepsHistory` | Pagination limits and totals; database checks; court soft delete keeps history (section 4) | Pass |
+| `ValidationSecurityTest` | `requestBodiesAreValidated`, `errorShapeIsTheSameEverywhere`, `ownershipAcrossUsers`, `corsAllowsOnlyTheFrontend`, `weakJwtSecretIsNeverUsed`, `responsesExposeNoInternals` | Validation, error shape, 15 cross-user attempts, CORS, JWT secret, no internals in responses (sections 2–3) | Pass |
+
+### 6.3 Rest of the suite (still passing)
+
+| Class | Tests | Area |
+|---|---|---|
+| `AccountRegressionTest` | 5 | Registration, sign-in per role, profile, change password, forgot/reset password |
+| `AdminReportTest` | 3 | System admin users, roles and activation; reports; booking history |
+| `FacilityCourtTest` | 7 | Facilities and courts: validation, ownership, geocoding and approximate locations |
+| `HoursSlotsTest` | 8 | Opening hours, slot generation, half-hours, nightly top-up, owner only |
+| `GameTest` | 3 | Open games: post, join, approve, decline, full, close |
+| `NotificationPushTest` | 4 | Notifications and push after commit, reminders, device tokens |
+| `WeatherServiceTest`, `WeatherApiTest` | 5 + 1 | Forecast block picking, caching, indoor/past/too far, no key or key rejected |
+| `GeocoderTest` | 4 | Nominatim policy headers, caching, 1 request per second, outages |
+| `PaymentColumnsMigrationTest` | 2 | Old payment columns renamed without losing data |
+
+### 6.4 Files
+- **New:** `backend/src/test/java/com/courtconnect/CoreBookingFeatureTest.java`
+- **Changed:** `README.md` (section "How to run the backend tests") and this section.

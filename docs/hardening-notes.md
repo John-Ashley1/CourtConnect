@@ -133,3 +133,200 @@ The project has no `CLAUDE.md`.
    - Stop the backend's games endpoint (or point the frontend at an older backend) and open **Open games**.
    - Expect a "Not available yet" panel and no red error.
    - With the current backend, the page works normally.
+
+---
+
+## 2. Validation & errors
+
+Branch: `hardening/validation-security`. Automated tests: `ValidationSecurityTest` (6 tests) plus the existing suites. Full backend suite: 83 tests, 0 failures. Frontend: `npm run build` OK.
+
+### 2.1 Bean Validation on every request DTO
+All 19 `@RequestBody` endpoints were checked. The table lists what was missing and was added. Everything else
+already had `@Valid` with `@NotBlank` / `@NotNull` / `@Size` / `@Email` / `@Min` / `@Max` / `@Digits`.
+
+| DTO (endpoint) | Added |
+|---|---|
+| `RegisterRequest` (`POST /api/auth/register`) | `fullName` @Size 2–100 (also checked after trimming, so "  A  " is refused); `email` @Size ≤ 254 |
+| `LoginRequest` (`POST /api/auth/login`) | `email` ≤ 254, `password` ≤ 200. The message is "Incorrect email or password.", so nothing is revealed |
+| `ForgotPasswordRequest`, `ResetPasswordRequest`, `ChangePasswordRequest` | `email` ≤ 254, reset `token` ≤ 200, `currentPassword` ≤ 200 |
+| `HoldRequest` (`POST /api/bookings`) | `slotIds` @Size ≤ 4 (matches the 4-slot rule) |
+| `HoursRequest` / `DayHours` (`PUT /api/courts/{id}/hours`) | `payment_hold_minutes` @Min 5 / @Max 60; `open_time` / `close_time` @Pattern `HH:mm[:ss]` |
+| `CourtRequest` | `sport_type` ≤ 30 (the list check stays in the service) |
+| `BlockRequest` (`POST /api/slots/{id}/block`) | `reason` ≤ 40, and the controller now has `@Valid` |
+| `GameRequest`, `RespondRequest` | `sport_type` ≤ 30, `skill_level` ≤ 20, `status` ≤ 10 |
+| `CheckoutRequest` | `method` ≤ 30 |
+| `PushController.TokenRequest` (`POST /api/push/tokens`) | had **no validation**; now `token` @NotBlank 20–512 and `device` ≤ 120, with `@Valid` |
+| `PushController.UnregisterRequest` (new, `POST /api/push/tokens/unregister`) | `token` ≤ 512; a missing token is still allowed so signing out never fails |
+| `AdminService.UserChange` (`PATCH /api/admin/users/{id}`) | had **no validation**; now `role` / `status` ≤ 20, with `@Valid` |
+| Xendit webhook | Raw JSON from Xendit, not a DTO: callback token checked in constant time; invalid JSON → 400 (unchanged) |
+
+Also changed: the payment time limit's field error was named `lim`, which matches no field. It is now
+`payment_hold_minutes`, the JSON name. The Hours page reads the new name.
+
+Files:
+- `Dtos.java`, `BookingDtos.java`, `GameService.java`
+- `PaymentController.java`, `PushController.java`, `AdminService.java`, `ReportController.java`, `BookingController.java`
+- `AuthController.java`, `CourtService.java`
+- `frontend/src/pages/facility/HoursSlots.jsx`
+- `frontend/src/pages/auth/Register.jsx` (same length limits checked before sending)
+
+### 2.2 Business rules in the service layer (checked, already in place)
+
+| Rule | Where | Answer |
+|---|---|---|
+| No double booking | `BookingService.hold`: slot rows locked (`PESSIMISTIC_WRITE`), taken slot → | 409 |
+| No booking in the past | `BookingService.hold`: started slot → | 409 "That time has already started" |
+| Consecutive slots, same day, ≤ 4, ≤ 3 unpaid holds | `BookingService.hold` | 400 |
+| Closing after opening; 7 days once each; slot length 30/60/90/120; hold 5–60 min | `CourtService.saveHours` | 400 |
+| Rate > 0 (₱1 – ₱100,000, 2 decimals) | `CourtRequest` @DecimalMin/@DecimalMax/@Digits | 400 |
+| Cancel only active bookings that haven't started | `BookingService.cancel` | 409 |
+| Confirm only Pending, not expired, not over | `BookingService.confirm` | 409 |
+| Block only Available slots that haven't started; unblock only Blocked | `ScheduleService` | 409 |
+| Games: future start, ≤ 30 days ahead, sport/skill from the lists, full/closed/started checks | `GameService` | 400 / 409 |
+| Duplicate email; duplicate court name in a facility | `AuthController`, `CourtService` | 409 |
+
+No change was needed. The new test covers rate 0 → 400, bad time format → 400 and payment limit 99 → 400.
+
+### 2.3 One error handler, one JSON shape
+`ApiExceptionHandler` (`@RestControllerAdvice`), plus `SecurityConfig.writeError` for the 401/403 raised before a
+controller runs.
+
+**Shape:** `{ timestamp, status, error, message, path, fieldErrors }`.
+
+**Changed:**
+- `fieldErrors` is now **always present**, `{}` when there are none. Before, it was missing on non-form errors, so not every error had the same keys.
+- New handler for `ConstraintViolationException` → 400 with field errors. Before, it fell through to 500.
+- `server.error.include-message` was `always`; it is now `never`. Also set: `include-stacktrace=never`, `include-exception=false`, `include-binding-errors=never`. Errors raised outside the controllers (Spring's `/error`) can no longer echo internal exception text.
+- **Player-facing messages no longer name server settings:**
+  - Xendit key rejected → "Online payment isn't available right now. You haven't been charged." The `XENDIT_SECRET_KEY` hint goes to the server log only.
+  - Online payment off → "Online payment isn't available right now…"
+
+**Codes, all checked by `ValidationSecurityTest.errorShapeIsTheSameEverywhere`:**
+- 400: validation, bad JSON, bad path variable
+- 401: no or expired token
+- 403: wrong role
+- 404: not found, or not yours
+- 405: wrong method
+- 409: duplicate email, double booking, state conflicts
+- 500: generic "Something went wrong on our side", logged on the server
+
+The test asserts each response has all six keys and no "Exception", "trace" or stack frame.
+
+Files:
+- `ApiExceptionHandler.java`
+- `application.properties`
+- `XenditClient.java`, `PaymentService.java`
+- `XenditClientTest.java`, `XenditPaymentTest.java` (new wording), `BookingFlowTest.java` and `HoursSlotsTest.java` (field name)
+
+### 2.4 React
+- **Not Found page (new):**
+  - Unknown addresses used to redirect silently to the home page or dashboard. Now they show **Page not found**, with the address and a button to the dashboard (signed in) or the home page.
+  - Inside a role area (`/player/…`, `/facility/…`, `/admin/…`) the page keeps the menu.
+  - A signed-out visitor to an area address still goes to that area's sign-in page first.
+  - Files: `frontend/src/pages/NotFound.jsx` (new), `frontend/src/App.jsx`.
+- **Checked, already in place:**
+  - Every page loads through `AsyncContent` / `useAsync` with skeletons, and shows the error message with "Try again" (`ErrorState`).
+  - Forms show field errors from the server's `fieldErrors`.
+  - Actions show success or error toasts.
+  - Buttons show a busy state while saving.
+
+### 2.5 Manual test steps (including negative tests)
+1. **Register:** enter a 101-character name → "Full name must be 2 to 100 characters." Enter a name of only spaces plus one letter → same message. No account is created.
+2. **Hours & Slots:**
+   - Send a payment limit of 99, for example with the browser devtools → "Enter 5 to 60 minutes." under the field.
+   - Set closing before opening → "Closing must be after opening (…)".
+3. **Book 5 slots** (API only; the page allows 4) → 400 "You can book up to 4 slots at a time."
+4. **Error shape:** open `http://localhost:8080/api/bookings/999999` with your token → 404 JSON with `fieldErrors: {}`, no stack trace.
+5. **Not Found:** open `http://localhost:5173/player/nothing-here` signed in as a player → "Page not found" with the menu. Open `http://localhost:5173/abc` → plain "Page not found" with "Go to the home page".
+
+---
+
+## 3. Security
+
+### 3.1 Endpoint protection (checked)
+- `SecurityConfig`: only these are public:
+  - `/api/auth/register`, `/login`, `/forgot-password`, `/reset-password`
+  - `/api/payments/webhook` (protected by Xendit's callback token)
+  - `/error`
+
+  Every other request needs a valid JWT. Sessions are stateless. CSRF is off because tokens are sent in a header, not a cookie.
+- **Role checks on the server:** every facility and admin endpoint has `@PreAuthorize`:
+  - `FACILITY_ADMIN`: facilities, courts, hours, schedule, booking records, check-in, reports
+  - `SYSTEM_ADMIN`: `/api/admin/**`
+  - `PLAYER`: bookings, payments, games
+
+  Endpoints without a role check are meant for any signed-in user: find courts, court details, slots, weather, notifications, profile, push.
+- **Test:** a player creating a facility, a facility admin booking, a player opening booking records, and a facility admin opening the admin summary each get **403**.
+
+### 3.2 Ownership (checked; one order fixed)
+- Every lookup by id filters by the caller:
+  - player bookings, payments and history: `BookingService.mine` / `lockMine`
+  - facility bookings: `…getFacility().getAdmin()`
+  - facilities and courts: `FacilityService.owned`, `CourtService.owned`
+  - slots: `ScheduleService`
+  - check-in: `CheckInService.ownedBy`
+  - notifications: `findByIdAndUser`
+  - games and join requests: the creator only
+  - push tokens: the caller only
+  - profile: always the signed-in user, from the JWT
+
+  Another user's id answers **404**, the same as an id that doesn't exist.
+- **Fixed:** `POST /api/payments/checkout` checked "online payment off" (503) *before* ownership, so it answered differently for another player's booking. Ownership is now checked first: 404 in every case. File: `PaymentService.java`.
+- **Test:** `ValidationSecurityTest.ownershipAcrossUsers` checks 15 cross-user attempts:
+  - another facility admin: facility, courts, schedule, report, confirm, cancel
+  - another player: booking, cancel, history, verify, checkout
+
+  The owner still has access.
+
+### 3.3 Passwords, JWT and sign-in redirect
+- **Passwords:** BCrypt (`BCryptPasswordEncoder`) with a strength rule on register, change and reset, at most 72 characters (BCrypt's limit).
+- **JWT expiry:** 24 hours (`jwt.expiration-ms=86400000`). Tokens carry a version: a password change or reset, a role change or a deactivation ends every older session.
+- **Fixed, JWT secret:** `application.properties` had a **default secret in the repository** (`change-me-please-…`). Anyone could have signed valid tokens on a server started without `JWT_SECRET`. The default is removed.
+  - A missing or short (< 32 characters) secret now makes `JwtService` use a random 64-byte key for that run.
+  - The app still starts, with a warning in the log, and sessions end on restart.
+  - Test: `weakJwtSecretIsNeverUsed`.
+- **Fixed, database user:** the default `DB_USER` (the real Supabase project user) is removed from the repository. It now comes only from `backend/.env`.
+- **401 → right sign-in page (checked):** `api.js` fires `cc:session-ended` on a 401 with a saved token. `App.jsx` then signs out and goes to `signInFor(role)`: players to `/signin`, administrators to `/admin/signin`, with "Your session has ended. Please sign in again."
+
+### 3.4 CORS (fixed)
+- **Origins:** the allowed origin now comes from **`FRONTEND_ORIGIN`** (the older `CORS_ORIGIN` still works; default `http://localhost:5173`). Several origins can be comma-separated.
+- **No wildcard:** a value containing `*` stops the server at startup with a clear message.
+- **Headers:** allowed request headers were `*`; now only `Authorization` and `Content-Type` (all the frontend sends). Preflight is cached for 1 hour.
+- **Test:** `corsAllowsOnlyTheFrontend`. `http://localhost:5173` gets `Access-Control-Allow-Origin`; `https://evil.example` gets 403 and no header.
+- **Files:** `SecurityConfig.java`, `application.properties`.
+
+### 3.5 Secrets only in environment variables
+- **Scan:** the working tree and the whole git history were scanned for the real keys:
+  - Xendit, Firebase web key and private key
+  - OpenWeatherMap, JWT secret and database password
+
+  **None found.** The only `xnd_development_…` strings are fake test values in `XenditClientTest`. `.env` files were never committed.
+- **React:** no secret keys. The only `VITE_` values are the Firebase web settings, which are public by design: every visitor's browser receives them.
+- **Added:**
+  - `backend/.env.example` and `frontend/.env.example` (names only, with comments). Settings that have a default are commented out, so copying the file doesn't override them with empty values.
+  - `.gitignore`: `!.env.example`, so both are committed while `.env` stays ignored (checked with `git check-ignore`).
+- **Removed from the repository:** the default JWT secret and the default `DB_USER` (3.3).
+
+### 3.6 Responses are DTOs (checked)
+- No controller returns an entity: they return records (`*Dto`), `Map` status objects or nothing. No DTO embeds an entity.
+- **Test:** `responsesExposeNoInternals`. `/api/auth/me`, `/api/users/me` and `/api/admin/users` contain no "password", "token_version" or BCrypt hash.
+
+### 3.7 Not changed, and why
+- **No sign-in attempt limit:** it isn't in the SRS and would be new behaviour. BCrypt makes each guess slow, and the reset email has a 60-second cooldown per account.
+- **`npm audit`** (9 advisories): every fix needs a major upgrade (react-router 7, vite 8). They affect the dev server or server-side rendering, which CourtConnect doesn't use. Listed in 1.3.
+- **Real keys pasted into chat:** during setup, keys were shared in a chat session, though never in the repository. Rotate the Supabase password, `JWT_SECRET` and the Firebase service-account key if that chat could be seen by others.
+
+### 3.8 Manual test steps (including negative tests)
+1. **401:** sign in as a player. In devtools, set `localStorage.cc_token` to `x` and reload any page → "Your session has ended. Please sign in again." on `/signin`. Do the same as an administrator → `/admin/signin`.
+2. **403:** with a player's token, `GET http://localhost:8080/api/admin/users` → 403 JSON "You don't have permission to do that."
+3. **Ownership:**
+   - As player A, note a booking id.
+   - As player B, open `http://localhost:5173/player/bookings/<id>/confirmed` → "Can't load this booking" (404).
+   - The API answers 404 too.
+4. **CORS:** in a page on another origin (for example `https://example.com`), run `fetch('http://localhost:8080/api/auth/me')` → blocked by CORS. From `http://localhost:5173` it works.
+5. **Wildcard refused:** set `FRONTEND_ORIGIN=*` in `backend/.env` → the backend doesn't start and says why. Remove the line afterwards.
+6. **JWT secret:**
+   - Remove `JWT_SECRET` from `backend/.env` → the backend starts, with a warning in the log.
+   - Sign in, restart the backend → you are signed out.
+   - Put the secret back.
+7. **`.env.example`:** `git status` lists `backend/.env.example` and `frontend/.env.example`, but never `.env`.

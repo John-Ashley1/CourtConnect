@@ -40,3 +40,5 @@ dist/
 ### Secrets ###
 .env
 .env.*
+# Templates with variable names only (no values) are committed
+!.env.example

@@ -70,7 +70,7 @@ class XenditClientTest {
   @Test void errorsBecomeFriendlyMessages() {
     status = 401; reply = "{\"error_code\":\"INVALID_API_KEY\",\"message\":\"API key is invalid\"}";
     assertThatThrownBy(() -> client("xnd_development_bad").getInvoice("x")).isInstanceOf(ApiException.class)
-      .hasMessageContaining("XENDIT_SECRET_KEY").hasMessageNotContaining("xnd_development_bad");
+      .hasMessageContaining("isn't available right now").hasMessageNotContaining("XENDIT_SECRET_KEY").hasMessageNotContaining("xnd_development_bad");
     status = 400; reply = "{\"error_code\":\"API_VALIDATION_ERROR\",\"message\":\"amount must be at least 1\"}";
     assertThatThrownBy(() -> client("xnd_development_abc").getInvoice("x")).hasMessageContaining("amount must be at least 1");
     assertThat(client("").enabled()).isFalse();

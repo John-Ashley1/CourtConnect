@@ -14,6 +14,7 @@ public class AuthController {
   @PostMapping("/register")
   public AuthResponse register(@Valid @RequestBody RegisterRequest r){
     String email = r.email().trim().toLowerCase();
+    if (r.fullName().trim().length() < 2) throw new ApiException(HttpStatus.BAD_REQUEST, "fullName", "Full name must be 2 to 100 characters.");
     if (users.existsByEmail(email)) throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists.");
     User u = new User(); u.setFullName(r.fullName().trim()); u.setEmail(email);
     u.setPasswordHash(encoder.encode(r.password())); u.setRole(Role.PLAYER);   // self-registration creates players only

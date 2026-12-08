@@ -14,6 +14,7 @@ import SignIn from './pages/auth/SignIn'
 import Register from './pages/auth/Register'
 import ForgotPassword from './pages/auth/ForgotPassword'
 import ResetPassword from './pages/auth/ResetPassword'
+import NotFound from './pages/NotFound'
 
 
 export default function App() {
@@ -113,11 +114,11 @@ export default function App() {
                 const el = <Suspense fallback={<div className="boot" role="status">Loading…</div>}><Page /></Suspense>
                 return index ? <Route key="index" index element={el} /> : <Route key={path} path={path} element={el} />
               })}
-              <Route path="*" element={<Navigate to={cfg.home} replace />} />
+              <Route path="*" element={<NotFound inApp />} />
             </Route>
           ))}
 
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </ToastProvider>
     </AuthCtx.Provider>

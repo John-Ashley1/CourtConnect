@@ -97,7 +97,7 @@ function HoursForm({ court, courts, onPick, onSaved }) {
       onSaved(saved)
       toast('Hours and slots saved. New slots are ready for booking.')
     } catch (ex) {
-      if (ex.fieldErrors?.lim) setLimErr(ex.fieldErrors.lim)
+      if (ex.fieldErrors?.payment_hold_minutes) setLimErr(ex.fieldErrors.payment_hold_minutes)
       toast(ex.offline ? 'The server didn’t respond. Nothing was changed.' : ex.message, 'err')
     } finally { setBusy(false); setAsk(false) }
   }

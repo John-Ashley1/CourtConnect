@@ -2,6 +2,7 @@ package com.courtconnect;
 import com.courtconnect.BookingDtos.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -15,7 +16,7 @@ public class PaymentController {
   public PaymentController(PaymentService payments, BookingExpiry expiry){ this.payments = payments; this.expiry = expiry; }
 
   /** method is no longer needed (the player picks GCash, Maya or card on Xendit's page); still accepted from older pages. */
-  public record CheckoutRequest(@NotNull(message="Choose a booking.") Long bookingId, String method) {}
+  public record CheckoutRequest(@NotNull(message="Choose a booking.") Long bookingId, @Size(max=30, message="Choose a payment method.") String method) {}
 
   /** Whether online payment (Xendit) is switched on. When it isn't, the facility administrator confirms bookings. */
   @GetMapping("/config")

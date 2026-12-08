@@ -65,9 +65,9 @@ public class PaymentService {
 
   @Transactional
   public CheckoutResponse startCheckout(User player, Long bookingId){
+    Booking b = bookings.lockMine(player, bookingId);   // ownership first: another player's id is "not found" in every case
     if (!xendit.enabled()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-      "Online payment isn't set up on this server yet (XENDIT_SECRET_KEY is missing). Your booking is still held; the facility can confirm it.");
-    Booking b = bookings.lockMine(player, bookingId);
+      "Online payment isn't available right now. Your booking is still held; the facility can confirm it.");
     String back = frontendUrl + "/player/checkout/" + b.getId();
     // A previous checkout may have been paid already (callback not here yet): check it before starting another one.
     // If it was, the booking is now confirmed; send the player to the "back from Xendit" page, which shows that.

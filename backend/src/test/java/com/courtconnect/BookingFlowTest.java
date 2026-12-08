@@ -168,7 +168,7 @@ class BookingFlowTest {
     assertThat(after).extracting(s -> s.get("start_time").asText() + " " + s.get("status").asText())
       .containsExactly("08:00:00 PENDING", "10:00:00 AVAILABLE", "12:00:00 AVAILABLE");
     call("PUT", "/api/courts/" + courtId + "/hours", admin, Map.of("slot_minutes", 60, "payment_hold_minutes", 99, "operating_hours", week))
-      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.lim").exists());
+      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.payment_hold_minutes").exists());
   }
 
   /** FR-016 under load: many players press "book" on the same slot at the same moment; exactly one wins. */

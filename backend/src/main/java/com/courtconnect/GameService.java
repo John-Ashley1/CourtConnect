@@ -31,14 +31,14 @@ public class GameService {
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record GameRequest(
     @NotBlank(message="Give your game a short title.") @Size(max=60, message="Keep the title under 60 characters.") String title,
-    @NotBlank(message="Choose a sport.") String sportType,
+    @NotBlank(message="Choose a sport.") @Size(max=30, message="Choose a sport from the list.") String sportType,
     @NotNull(message="Choose a date and start time.") Instant gameSchedule,
     @NotNull(message="Choose how long you'll play.") @Min(value=30, message="Play for at least 30 minutes.") @Max(value=480, message="Keep it to 8 hours or less.") Integer durationMinutes,
     @NotBlank(message="Choose where you'll play.") @Size(max=160, message="Keep the location under 160 characters.") String location,
     @NotNull(message="Enter a number from 2 to 30.") @Min(value=2, message="Enter a number from 2 to 30.") @Max(value=30, message="Enter a number from 2 to 30.") Integer maxPlayers,
-    String skillLevel) {}
+    @Size(max=20, message="Choose a skill level from the list.") String skillLevel) {}
 
-  public record RespondRequest(@NotBlank(message="Choose APPROVED or DECLINED.") String status) {}
+  public record RespondRequest(@NotBlank(message="Choose APPROVED or DECLINED.") @Size(max=10, message="Choose APPROVED or DECLINED.") String status) {}
 
   /** Name only: other players never get an email or phone number. */
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)

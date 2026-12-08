@@ -19,7 +19,7 @@ export default function WeatherCard({ courtId, date, time, indoor, compact }) {
   const q = useAsync(() => (indoor ? Promise.resolve({ status: 'INDOOR' }) : getCourtWeather(courtId, { date, time })), [courtId, date, time, indoor])
 
   if (q.status === 'loading') return compact ? <Skeleton height={20} width="70%" radius={6} /> : <Skeleton height={132} radius={12} />
-  const w = q.status === 'ready' ? q.data : { status: 'UNAVAILABLE', message: 'Weather forecast isn’t available right now. Check a weather app before you go.' }
+  const w = q.status === 'ready' ? q.data : { status: 'UNAVAILABLE', message: 'Forecast unavailable right now. Check a weather app before you go.' }
 
   if (w.status === 'INDOOR') {
     return compact ? null : <p className="weather-note"><Icon name="building" size={18} /><span>Indoor court. Weather won’t affect play.</span></p>

@@ -467,3 +467,85 @@ Each of these runs in one transaction: everything is saved, or nothing is.
    - Cancel the booking, then remove the court → it disappears from Find Courts.
    - The player's previous bookings and payments still show the court name.
 8. **Database rule:** in the SQL editor, `update court set rental_rate = 0 where id = …;` → error `ck_court_values`. Run this after `hardening.sql` on an existing database.
+
+---
+
+## 5. External integrations
+
+Every outside service the **backend** calls has a connect and a read timeout set in `application.properties`. None of them can crash a request or make it hang: each failure becomes a clear message or a fallback.
+
+### 5.1 Summary
+
+| System | Purpose | Timeouts (connect / read) | When it is down, slow or answers an error | How tested |
+|---|---|---|---|---|
+| **Xendit** (Invoice API) | Online payment for bookings: create, check and close checkouts | 5 s / 10 s<br>`app.xendit.connect-timeout-ms`, `read-timeout-ms` | **502**: "Online payment is unavailable right now. Try again later or ask the facility to confirm your booking. You haven't been charged." No payment is recorded. The booking stays held until its deadline, and the facility can still confirm it. Without a key, the same message (503) appears, and Checkout shows "Waiting for the facility". Webhook: a failed re-check answers 502, so Xendit retries. | `IntegrationResilienceTest.xenditSlowDownOrGarbageGivesThePaymentMessage`: timeout, HTML body, empty body, 503, nothing listening. `XenditClientTest` (401, 400). `XenditPaymentTest` (no key) |
+| **OpenWeatherMap** (5-day forecast) | Weather for outdoor courts | 5 s / 10 s<br>`app.weather.connect-timeout-ms`, `read-timeout-ms` | Status `UNAVAILABLE`, page shows "Forecast unavailable right now. Check a weather app before you go." Booking works as normal. A failure is remembered for 1 minute (no hammering); forecasts are cached for 30 minutes. No key: `NOT_CONFIGURED`, same message. | `IntegrationResilienceTest.weatherSlowDownOrGarbageIsForecastUnavailable`; `WeatherServiceTest` (401, no key); `WeatherApiTest` |
+| **OpenStreetMap Nominatim** | Facility address → map position | 5 s / 10 s<br>`app.geocoding.connect-timeout-ms`, `read-timeout-ms` | The facility is still saved, with an **approximate location**: the city centre, or Cebu City if even that fails (`geocoded = false`; pages say the location is approximate). After a failure, lookups are skipped for 60 s (`app.geocoding.pause-after-outage-ms`), so one save never waits for two timeouts. Policy: 1 request per second, results cached. | `IntegrationResilienceTest.geocodingFailureMeansApproximateLocationWithoutWaitingTwice`; `GeocoderTest` (503, nothing listening); `FacilityCourtTest` (approximate location) |
+| **Gmail SMTP** | Password reset email | 5 s connect, 10 s read and write<br>`spring.mail.properties.mail.smtp.*timeout` | "Forgot password" always answers at once with its generic message ("If an account exists for that email, we've sent a link…"). The email is sent **in the background after the token is saved**, so Gmail being slow or down never holds up the page. The response time also doesn't reveal whether the account exists. A failure is logged and the user can ask again after 60 s. No `MAIL_HOST` (local dev): the link is printed in the console. | `IntegrationResilienceTest.resetEmailFailureIsLoggedWithoutTheLink`; `AccountRegressionTest` (generic answer, cooldown) |
+| **Firebase Cloud Messaging** (also checked) | Push notifications | 5 s / 10 s<br>`app.push.connect-timeout-ms`, `read-timeout-ms` | Best effort, in the background, after the in-app notification is saved. A failure is only logged. Without `FIREBASE_CREDENTIALS`, push is off and in-app notifications still work. | `NotificationPushTest` |
+
+**Called from the browser, not the backend:**
+- OpenStreetMap map tiles (Leaflet) and the OpenWeather icons. If they fail, the map area or icon is blank, and the text forecast and address still show.
+- Firebase web messaging uses the public web config.
+
+**Not changed:**
+- Xendit's own checkout page: if it is down, the player comes back to Checkout. The booking is still held until its deadline.
+
+### 5.2 Changes
+- **Timeouts in `application.properties`:** they were hard-coded in each client and inconsistent (Xendit 10 s / 20 s, Nominatim 8 s / 10 s, OpenWeatherMap 6 s / 8 s, SMTP 10 s / 10 s; Firebase had none). Now every service is 5 s / 10 s, and each can be changed separately. Firebase timeouts are now set through `FirebaseOptions`.
+- **New `Outbound.java`:** builds the timed request factory and writes one log line per failure:
+  ```
+  External call failed: service=Xendit op=get-invoice status=timeout duration=10004ms
+  External call failed: service=OpenWeatherMap op=forecast status=HTTP 401 duration=212ms detail=key rejected or not active yet
+  External call failed: service=Nominatim op=search status=connection refused duration=3ms
+  External call failed: service=SMTP op=send-reset-email status=MailAuthenticationException duration=1412ms to=a***@gmail.com
+  ```
+  `status` is the HTTP code, or one of: timeout, connection refused, unknown host, invalid response.
+- **Never logged:**
+  - URLs: OpenWeatherMap's URL contains the key
+  - headers: Xendit's contain the key
+  - exception messages: they can contain the URL
+  - facility addresses and reset links
+  - full email addresses: masked as `a***@gmail.com`
+- **Bad answers handled:** a `200` with an empty, HTML or non-JSON body used to throw an unhandled `NullPointerException` or conversion error, which became a 500. Now:
+  - Xendit: the payment message (502)
+  - weather: "Forecast unavailable"
+  - Nominatim: the approximate location. Coordinates missing or out of range count as a failed lookup, not "found at 0, 0".
+- **Payment message:** Xendit used to give five different messages, one of which passed Xendit's raw error text to players. Now there is one message: "Online payment is unavailable right now. Try again later or ask the facility…". Xendit's error code and text go to the log instead. The Checkout page's "payment off" card uses the same wording.
+- **Weather message:** now "Forecast unavailable right now. Check a weather app before you go." It was "Weather forecast isn't available right now…". The React fallback uses the same wording.
+- **Reset email:**
+  - Sent in the background after commit; it used to be sent inside the request.
+  - If sending failed, the **reset link was printed in the log**. That link works as a password, so now only the error is logged.
+- **Keys (checked):** every key comes only from environment variables or `backend/.env`: `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN`, `OPENWEATHER_API_KEY`, `MAIL_PASSWORD`, `FIREBASE_CREDENTIALS` (path to a file outside the project). All of them are used only by the backend.
+  - The React app gets no secret keys. Its only `VITE_` values are the public Firebase web config, and weather comes through `/api/weather`.
+  - The startup log mentions only *whether* each key is set.
+  - Section 3.5 covers the repository and history scan.
+
+### 5.3 Files
+- **Backend:**
+  - New: `Outbound.java`
+  - Changed: `XenditClient`, `PaymentService` (messages), `WeatherService`, `Geocoder`, `ResetLinkSender`, `PushSender`, `application.properties`
+- **Frontend:** `WeatherCard.jsx` (fallback wording), `Checkout.jsx` ("payment off" wording)
+- **Tests:**
+  - New: `IntegrationResilienceTest` (4 tests)
+  - Updated messages: `XenditClientTest`, `XenditPaymentTest`, `WeatherServiceTest`, `WeatherApiTest`
+- **Result:** `mvnw test` runs **90 tests, 0 failures**; `npm run build` passes.
+
+### 5.4 Manual test steps (including negative tests)
+1. **Xendit down:**
+   - In `backend/.env`, set `XENDIT_SECRET_KEY=xnd_development_wrong` and restart. Book a slot and press Pay → "Online payment is unavailable right now. Try again later or ask the facility…". Payments shows no new attempt, and the booking is still Pending.
+   - The log shows `service=Xendit op=create-invoice status=HTTP 401 … (key rejected: check XENDIT_SECRET_KEY)` and not the key itself.
+2. **Xendit slow:** set `app.xendit.read-timeout-ms=1` (or turn off Wi-Fi) and press Pay → the same message within a few seconds, not a spinner forever. The log shows `status=timeout` or `unknown host`.
+3. **No Xendit key:** remove `XENDIT_SECRET_KEY` → Checkout shows "Waiting for the facility · Online payment is unavailable right now. Try again later or ask the facility." The facility admin can confirm the booking.
+4. **Weather:**
+   - Set `OPENWEATHER_API_KEY=wrong` and open an outdoor court → "Forecast unavailable right now. Check a weather app before you go." Booking still works.
+   - The log has `service=OpenWeatherMap … status=HTTP 401` and no `appid=`.
+   - An indoor court still says the weather won't affect the game.
+5. **Nominatim down:**
+   - Set `GEOCODING_URL=http://127.0.0.1:1` and add a facility → saved straight away, with an approximate location (city centre) shown as approximate.
+   - The log shows one `service=Nominatim … status=connection refused`, not one per lookup.
+6. **Gmail down:**
+   - Set `MAIL_PASSWORD=wrong` and use Forgot password → the generic "If an account exists…" message appears at once.
+   - The log shows `service=SMTP op=send-reset-email status=MailAuthenticationException … to=a***@…`, and **no** reset link.
+   - Asking again within 60 s sends nothing, and the answer is the same.
+7. **Unknown email:** Forgot password with an email that has no account → the same message, just as fast.

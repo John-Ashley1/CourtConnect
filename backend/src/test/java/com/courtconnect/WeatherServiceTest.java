@@ -101,14 +101,14 @@ class WeatherServiceTest {
   @Test void missingOrRejectedKeyOrOutageIsNotAvailable() {
     WeatherService.WeatherDto none = service("").forCourt(1L, LocalDate.now(MANILA).plusDays(1), LocalTime.NOON);
     assertThat(none.status()).isEqualTo("NOT_CONFIGURED");
-    assertThat(none.message()).contains("isn't available right now");
+    assertThat(none.message()).contains("Forecast unavailable");
     assertThat(requests).isEmpty();
 
     status = 401;
     WeatherService s = service("bad");
     WeatherService.WeatherDto rejected = s.forCourt(1L, LocalDate.now(MANILA).plusDays(1), LocalTime.NOON);
     assertThat(rejected.status()).isEqualTo("UNAVAILABLE");
-    assertThat(rejected.message()).contains("isn't available right now");
+    assertThat(rejected.message()).contains("Forecast unavailable");
     s.forCourt(1L, LocalDate.now(MANILA).plusDays(1), LocalTime.NOON);
     assertThat(requests).hasSize(1);   // the failure is remembered for a minute, no hammering
 

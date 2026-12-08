@@ -38,7 +38,7 @@ class WeatherApiTest {
     mvc.perform(get("/api/courts/" + out + "/weather?date=" + tomorrow)).andExpect(status().isUnauthorized());
     mvc.perform(get("/api/courts/" + out + "/weather?date=" + tomorrow + "&time=18:00:00").header("Authorization", "Bearer " + player))
       .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("NOT_CONFIGURED"))
-      .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("isn't available right now"))).andExpect(jsonPath("$.time").value("18:00"));
+      .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Forecast unavailable"))).andExpect(jsonPath("$.time").value("18:00"));
     mvc.perform(get("/api/courts/" + in + "/weather?date=" + tomorrow).header("Authorization", "Bearer " + player))
       .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("INDOOR"));
     mvc.perform(get("/api/courts/" + out + "/weather?date=tomorrow").header("Authorization", "Bearer " + player)).andExpect(status().isBadRequest());

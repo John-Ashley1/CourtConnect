@@ -6,11 +6,10 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
@@ -49,14 +48,19 @@ public class WeatherService {
   private final String apiKey; private final long cacheMinutes;
   private final Map<String, Cached> cache = new ConcurrentHashMap<>();
 
+  public WeatherService(CourtService courts, AppClock clock, String apiKey, String apiUrl, long cacheMinutes){
+    this(courts, clock, apiKey, apiUrl, cacheMinutes, 5000, 10000);
+  }
+
+  @Autowired
   public WeatherService(CourtService courts, AppClock clock,
                         @Value("${app.weather.api-key:}") String apiKey,
                         @Value("${app.weather.api-url:https://api.openweathermap.org}") String apiUrl,
-                        @Value("${app.weather.cache-minutes:30}") long cacheMinutes){
+                        @Value("${app.weather.cache-minutes:30}") long cacheMinutes,
+                        @Value("${app.weather.connect-timeout-ms:5000}") int connectMs,
+                        @Value("${app.weather.read-timeout-ms:10000}") int readMs){
     this.courts = courts; this.clock = clock; this.apiKey = apiKey.trim(); this.cacheMinutes = cacheMinutes;
-    SimpleClientHttpRequestFactory f = new SimpleClientHttpRequestFactory();
-    f.setConnectTimeout(6000); f.setReadTimeout(8000);
-    this.http = RestClient.builder().baseUrl(apiUrl.replaceAll("/+$", "")).requestFactory(f).build();
+    this.http = RestClient.builder().baseUrl(apiUrl.replaceAll("/+$", "")).requestFactory(Outbound.timeouts(connectMs, readMs)).build();
   }
 
   @PostConstruct void report(){
@@ -103,7 +107,7 @@ public class WeatherService {
   }
 
   private WeatherDto unavailable(String status, LocalDate day, String t, boolean approx){
-    return new WeatherDto(status, "Weather forecast isn't available right now. Check a weather app before you go.", day.toString(), t, null, List.of(), approx, null);
+    return new WeatherDto(status, "Forecast unavailable right now. Check a weather app before you go.", day.toString(), t, null, List.of(), approx, null);
   }
 
   /** Cached forecast for a location (rounded to ~1 km), or null if OpenWeatherMap can't be used right now. */
@@ -115,6 +119,7 @@ public class WeatherService {
       long ttl = hit.entries().isEmpty() ? 1 : cacheMinutes;   // failures are retried after a minute
       if (hit.at().plus(Duration.ofMinutes(ttl)).isAfter(now)) return hit.entries().isEmpty() ? null : hit;
     }
+    long t0 = Outbound.start();
     try {
       JsonNode r = http.get().uri("/data/2.5/forecast?lat={lat}&lon={lon}&units=metric&appid={key}",
         String.format(Locale.US, "%.4f", lat), String.format(Locale.US, "%.4f", lon), apiKey).retrieve().body(JsonNode.class);
@@ -130,9 +135,9 @@ public class WeatherService {
       cache.put(key, fresh);
       return entries.isEmpty() ? null : fresh;
     } catch (RestClientResponseException e) {
-      log.warn("Weather: OpenWeatherMap answered {}{}", e.getStatusCode().value(), e.getStatusCode().value() == 401 ? " (key rejected or not active yet)" : "");
-    } catch (RestClientException e) {
-      log.warn("Weather: OpenWeatherMap unreachable ({})", e.getClass().getSimpleName());   // the message would contain the URL with the key
+      Outbound.failed(log, "OpenWeatherMap", "forecast", e, t0, e.getStatusCode().value() == 401 ? "key rejected or not active yet" : null);
+    } catch (RuntimeException e) {   // timeout, unreachable, empty or non-JSON body; the exception message would contain the URL with the key
+      Outbound.failed(log, "OpenWeatherMap", "forecast", e, t0, null);
     }
     cache.put(key, new Cached(now, List.of()));
     return null;

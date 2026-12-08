@@ -70,9 +70,9 @@ class XenditClientTest {
   @Test void errorsBecomeFriendlyMessages() {
     status = 401; reply = "{\"error_code\":\"INVALID_API_KEY\",\"message\":\"API key is invalid\"}";
     assertThatThrownBy(() -> client("xnd_development_bad").getInvoice("x")).isInstanceOf(ApiException.class)
-      .hasMessageContaining("isn't available right now").hasMessageNotContaining("XENDIT_SECRET_KEY").hasMessageNotContaining("xnd_development_bad");
+      .hasMessage(XenditClient.UNAVAILABLE).hasMessageNotContaining("XENDIT_SECRET_KEY").hasMessageNotContaining("xnd_development_bad");
     status = 400; reply = "{\"error_code\":\"API_VALIDATION_ERROR\",\"message\":\"amount must be at least 1\"}";
-    assertThatThrownBy(() -> client("xnd_development_abc").getInvoice("x")).hasMessageContaining("amount must be at least 1");
+    assertThatThrownBy(() -> client("xnd_development_abc").getInvoice("x")).hasMessage(XenditClient.UNAVAILABLE);   // Xendit's own text goes to the log only
     assertThat(client("").enabled()).isFalse();
     assertThat(client("  ").enabled()).isFalse();
   }

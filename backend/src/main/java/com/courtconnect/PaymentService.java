@@ -66,8 +66,7 @@ public class PaymentService {
   @Transactional
   public CheckoutResponse startCheckout(User player, Long bookingId){
     Booking b = bookings.lockMine(player, bookingId);   // ownership first: another player's id is "not found" in every case
-    if (!xendit.enabled()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
-      "Online payment isn't available right now. Your booking is still held; the facility can confirm it.");
+    if (!xendit.enabled()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, XenditClient.UNAVAILABLE);
     String back = frontendUrl + "/player/checkout/" + b.getId();
     // A previous checkout may have been paid already (callback not here yet): check it before starting another one.
     // If it was, the booking is now confirmed; send the player to the "back from Xendit" page, which shows that.
@@ -104,8 +103,10 @@ public class PaymentService {
       "CourtConnect booking " + b.getQrCode() + ": " + what + " at " + b.getCourt().getFacility().getName(),
       secondsLeft, back + "?paid=1", back + "?cancelled=1",
       List.of(Map.of("name", what, "quantity", 1, "price", b.getTotalFee(), "category", "Court booking")));
-    if (inv.id() == null || inv.invoiceUrl() == null)
-      throw new ApiException(HttpStatus.BAD_GATEWAY, "Xendit didn't start the checkout. You haven't been charged. Try again.");
+    if (inv.id() == null || inv.invoiceUrl() == null) {
+      log.warn("External call failed: service=Xendit op=create-invoice status=invalid response (no id or invoice_url)");
+      throw new ApiException(HttpStatus.BAD_GATEWAY, XenditClient.UNAVAILABLE);
+    }
 
     Payment p = new Payment(b, "Xendit", b.getTotalFee());
     p.setProviderReference(inv.id());

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAsync } from '../../hooks/useAsync'
 import { listMyPayments } from '../../services/paymentService'
@@ -9,24 +10,26 @@ import Button from '../../components/Button'
 import EmptyState from '../../components/EmptyState'
 import { SkeletonPage } from '../../components/Skeleton'
 import Table from '../../components/Table'
+import Pagination from '../../components/Pagination'
 
 /**
  * player-payments (FR-027): every online payment attempt through Xendit, newest first, with its status.
  * A failed or expired attempt was never charged; the booking it belongs to shows what happened next.
  */
 export default function Payments() {
-  const q = useAsync(() => listMyPayments(), [])
+  const [page, setPage] = useState(0)
+  const q = useAsync(() => listMyPayments({ page, size: 20 }), [page])
   return (
     <AppLayout title="Payments" description="Your online payments through Xendit, newest first."
       actions={<Button variant="sec" to="/player/bookings" icon="ticket">My bookings</Button>}>
       <AsyncContent state={q} loading={<SkeletonPage kind="table" rows={4} />} errorTitle="Can’t load your payments"
-        isEmpty={(d) => !d.length}
+        isEmpty={(d) => !d.total_items}
         empty={<EmptyState icon="card" title="No payments yet" action={<Button to="/player/courts">Find a court</Button>}>
           Payments you make for bookings through Xendit (GCash, Maya or card) appear here.
         </EmptyState>}>
-        {(rows) => <>
-          <PaymentSummary rows={rows} />
-          <Table caption="Payment history" minWidth={760} rowKey={(p) => p.payment_id} rows={rows} columns={[
+        {(data) => <>
+          <PaymentSummary data={data} />
+          <Table caption="Payment history" minWidth={760} rowKey={(p) => p.payment_id} rows={data.items} columns={[
             { key: 'when', label: 'Started', render: (p) => <span className="nowrap">{fmtDateTime(p.created_at)}</span> },
             { key: 'booking', label: 'Booking', render: (p) => <>
               <b>{p.court_name}</b> · {p.facility_name}
@@ -43,6 +46,7 @@ export default function Payments() {
             { key: 'ref', label: 'Xendit reference', render: (p) => <span className="ref-id xsmall">{p.provider_reference ?? '—'}</span> },
             { key: 'go', label: <span className="sr-only">Actions</span>, render: (p) => <PaymentAction p={p} /> },
           ]} />
+          <Pagination data={data} onPage={setPage} busy={q.status === 'loading'} label="payments" />
           <p className="hint mt-12">Failed payments were not charged. A Pending booking can be paid again until its time limit runs out.
             If you cancel a paid booking, the facility returns your payment (it shows Refund due, then Refunded).</p>
         </>}
@@ -51,14 +55,13 @@ export default function Payments() {
   )
 }
 
-function PaymentSummary({ rows }) {
-  const paid = rows.filter((p) => p.status === 'PAID')
-  const total = paid.reduce((a, p) => a + Number(p.amount), 0)
+/** Totals over all of the player's payments (from the server, not only this page). */
+function PaymentSummary({ data }) {
   return (
     <div className="kpi-grid mb-16">
-      <div className="kpi"><span>Paid</span><b>{peso(total)}</b><p>{paid.length} {paid.length === 1 ? 'payment' : 'payments'}</p></div>
-      <div className="kpi"><span>Failed or not finished</span><b>{rows.filter((p) => p.status === 'FAILED').length}</b><p>never charged</p></div>
-      <div className="kpi"><span>Waiting for Xendit</span><b>{rows.filter((p) => p.status === 'PENDING').length}</b><p>open checkouts</p></div>
+      <div className="kpi"><span>Paid</span><b>{peso(data.paid_total)}</b><p>{data.paid_count} {data.paid_count === 1 ? 'payment' : 'payments'}</p></div>
+      <div className="kpi"><span>Failed or not finished</span><b>{data.failed_count}</b><p>never charged</p></div>
+      <div className="kpi"><span>Waiting for Xendit</span><b>{data.pending_count}</b><p>open checkouts</p></div>
     </div>
   )
 }

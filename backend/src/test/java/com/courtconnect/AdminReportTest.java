@@ -201,5 +201,5 @@ class AdminReportTest {
     if (body != null) req.contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(body));
     return mvc.perform(req);
   }
-  private JsonNode body(ResultActions r) throws Exception { return json.readTree(r.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)); }
+  private JsonNode body(ResultActions r) throws Exception { return TestPages.items(json.readTree(r.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8))); }
 }

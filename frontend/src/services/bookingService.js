@@ -1,9 +1,12 @@
-import { request } from './client'
+import { request, qs } from './client'
 
 // Each booking comes with its slot (and slots), end_time, hours, court, facility, payment and player.
 
-/** The signed-in player's bookings. GET /api/bookings/mine */
-export const listMyBookings = () => request('/bookings/mine')
+/**
+ * The signed-in player's bookings, one page: { items, page, size, total_items, total_pages, current_count, previous_count }.
+ * view: 'current' (soonest first) | 'previous' (newest first) | 'all'. GET /api/bookings/mine?view=&page=&size=
+ */
+export const listMyBookings = ({ view = 'all', page = 0, size = 20 } = {}) => request('/bookings/mine' + qs({ view, page, size }))
 
 /** One booking of the signed-in player. GET /api/bookings/{bookingId} */
 export const getBooking = (bookingId) => request(`/bookings/${bookingId}`)

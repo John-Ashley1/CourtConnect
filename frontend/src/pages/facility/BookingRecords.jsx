@@ -18,8 +18,9 @@ import Select from '../../components/Select'
 import { SkeletonPage } from '../../components/Skeleton'
 import Table from '../../components/Table'
 import { useToast } from '../../components/Toast'
+import Pagination from '../../components/Pagination'
 
-const PAGE = 50
+const PAGE_SIZE = 25
 const PERIODS = [
   { value: 'upcoming', label: 'Upcoming' }, { value: 'today', label: 'Today' },
   { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }, { value: 'all', label: 'All dates' },
@@ -29,7 +30,6 @@ const PAYMENTS = [
   { value: 'PAID', label: 'Paid' }, { value: 'REFUND_DUE', label: 'Refund due' }, { value: 'REFUNDED', label: 'Refunded' },
   { value: 'FAILED', label: 'Failed' }, { value: 'PENDING', label: 'Pending' }, { value: 'NONE', label: 'No online payment' },
 ]
-const sum = (rows) => rows.reduce((a, b) => a + Number(b.payment?.amount ?? b.total_fee), 0)
 // Same rules as the server: cancel only before a booking starts; confirm a Pending booking until it ends.
 const hasStarted = (b) => new Date(`${b.slot.slot_date}T${b.slot.start_time}`).getTime() <= Date.now()
 const hasEnded = (b) => new Date(`${b.slot.slot_date}T${b.end_time}`).getTime() <= Date.now()
@@ -47,7 +47,7 @@ export default function BookingRecords() {
   const facilityId = params.get('facility') ?? ''
   const payment = PAYMENTS.some((p) => p.value === params.get('payment')) ? params.get('payment') : ''
   const period = PERIODS.some((p) => p.value === params.get('period')) ? params.get('period') : 'upcoming'
-  const [shown, setShown] = useState(PAGE)
+  const [page, setPage] = useState(0)
   const [cancelling, setCancelling] = useState(null)
   const [confirming, setConfirming] = useState(null)
   const [refunding, setRefunding] = useState(null)
@@ -57,16 +57,16 @@ export default function BookingRecords() {
   const set = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }) }
   // Search as you type, after a short pause.
   useEffect(() => { const t = setTimeout(() => { if (text !== q) set('q', text.trim()) }, 300); return () => clearTimeout(t) }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => setShown(PAGE), [q, status, facilityId, period, payment])
+  useEffect(() => setPage(0), [q, status, facilityId, period, payment])   // new filters start on the first page
 
   const facQ = useAsync(() => listMyFacilities(), [])
-  const listQ = useAsync(() => listFacilityBookings({ q, status, facilityId, period, payment }), [q, status, facilityId, period, payment])
+  const listQ = useAsync(() => listFacilityBookings({ q, status, facilityId, period, payment, page, size: PAGE_SIZE }), [q, status, facilityId, period, payment, page])
 
   const doConfirm = async () => {
     setBusy(true)
     try {
       const b = await confirmFacilityBooking(confirming.booking_id)
-      listQ.setData((rows) => rows.map((r) => (r.booking_id === b.booking_id ? b : r)))
+      listQ.setData((d) => ({ ...d, items: d.items.map((r) => (r.booking_id === b.booking_id ? b : r)) }))
       toast(`${b.qr_code} confirmed. ${b.player?.full_name ?? 'The player'} was notified.`)
     } catch (ex) { toast(ex.message, 'err'); listQ.reload() } finally { setBusy(false); setConfirming(null) }
   }
@@ -75,7 +75,7 @@ export default function BookingRecords() {
     setBusy(true)
     try {
       const b = await markRefunded(refunding.booking_id)
-      listQ.setData((rows) => rows.map((r) => (r.booking_id === b.booking_id ? b : r)).filter((r) => !payment || r.payment?.status === payment || r.booking_id === b.booking_id))
+      listQ.reload()   // the totals (refund due) change
       toast(`Refund for ${b.qr_code} marked as returned. ${b.player?.full_name ?? 'The player'} was notified.`)
     } catch (ex) { toast(ex.message, 'err'); listQ.reload() } finally { setBusy(false); setRefunding(null) }
   }
@@ -84,7 +84,7 @@ export default function BookingRecords() {
     setBusy(true)
     try {
       const b = await cancelFacilityBooking(cancelling.booking_id)
-      listQ.setData((rows) => rows.map((r) => (r.booking_id === b.booking_id ? b : r)))
+      listQ.reload()   // status, payment and totals change
       toast(b.payment?.status === 'REFUND_DUE'
         ? `${b.qr_code} cancelled. Return ${peso(b.payment.amount)} to ${b.player?.full_name ?? 'the player'}, then mark it refunded.`
         : `${b.qr_code} cancelled. ${b.player?.full_name ?? 'The player'} was notified.`)
@@ -106,20 +106,19 @@ export default function BookingRecords() {
 
       <AsyncContent state={listQ} loading={<SkeletonPage kind="table" rows={5} />} errorTitle="Can’t load booking records"
         reassurance="No bookings were changed."
-        isEmpty={(d) => !d.length}
+        isEmpty={(d) => !d.total_items}
         empty={q || status || payment || facilityId || period !== 'all'
           ? <EmptyState icon="search" title="No bookings match">Try a different search, status, payment or date range.</EmptyState>
           : <EmptyState icon="list" title="No bookings yet">Bookings at your facilities will appear here.</EmptyState>}>
-        {(rows) => {
-          // Paid = money kept: Paid payments of bookings that weren't cancelled. Refund due = money owed back to players.
-          const paid = sum(rows.filter((b) => b.payment?.status === 'PAID' && b.status !== 'CANCELLED'))
-          const owed = rows.filter((b) => b.payment?.status === 'REFUND_DUE')
+        {(data) => {
+          // Totals over every matching booking (all pages), from the server: paid = money kept, refund due = owed back.
+          const rows = data.items
           return <>
             <p className="b mb-12" aria-live="polite">
-              {rows.length} {rows.length === 1 ? 'booking' : 'bookings'} · {peso(paid)} paid
-              {owed.length > 0 && <> · <span className="refund-due-text">{peso(sum(owed))} refund due</span></>}
+              {data.total_items} {data.total_items === 1 ? 'booking' : 'bookings'} · {peso(data.paid_total)} paid
+              {data.refund_due_count > 0 && <> · <span className="refund-due-text">{peso(data.refund_due_total)} refund due</span></>}
             </p>
-            <Table caption="Booking records" rowKey={(b) => b.booking_id} rows={rows.slice(0, shown)} minWidth={880} columns={[
+            <Table caption="Booking records" rowKey={(b) => b.booking_id} rows={rows} minWidth={880} columns={[
               { key: 'ref', label: 'Ref', render: (b) => <b className="nowrap">{b.qr_code}</b> },
               { key: 'player', label: 'Player', render: (b) => b.player?.full_name ?? '—' },
               { key: 'court', label: 'Court', render: (b) => <>{b.court.court_name}<br /><span className="muted xsmall">{b.facility.name}</span></> },
@@ -147,12 +146,7 @@ export default function BookingRecords() {
                 </div>
               } },
             ]} />
-            {rows.length > shown && (
-              <div className="row-wrap center mt-16">
-                <Button variant="sec" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, rows.length - shown)} more</Button>
-                <span className="muted small">Showing {shown} of {rows.length}</span>
-              </div>
-            )}
+            <Pagination data={data} onPage={setPage} busy={listQ.status === 'loading'} label="bookings" />
             <p className="hint mt-16">Confirm a Pending booking once the player has arranged payment with you. Pending bookings that aren’t confirmed by their time limit expire automatically and the slot is released.</p>
             <p className="hint">Refunds aren’t automatic. When a booking paid online is cancelled its payment shows <b>Refund due</b>: return the money to the player, then press <b>Mark as refunded</b>.</p>
           </>

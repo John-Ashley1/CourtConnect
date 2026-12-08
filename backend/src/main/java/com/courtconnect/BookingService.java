@@ -1,5 +1,8 @@
 package com.courtconnect;
 import com.courtconnect.BookingDtos.*;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -114,6 +117,45 @@ public class BookingService {
 
   @Transactional(readOnly=true)
   public List<BookingDto> listMine(User player){ return dtos(bookings.findByPlayer(player)); }
+
+  /** My bookings with the tab counts (FR-052). view: current (soonest first) | previous (newest first) | all (by date). */
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record MyBookingsPage(List<BookingDto> items, int page, int size, long totalItems, int totalPages, long currentCount, long previousCount) {}
+
+  @Transactional(readOnly=true)
+  public MyBookingsPage pageMine(User player, String view, Integer page, Integer size){
+    LocalDate today = clock.today(); java.time.LocalTime now = clock.timeNow();
+    String v = view == null || view.isBlank() ? "all" : view.trim().toLowerCase(Locale.ROOT);
+    Sort asc = Sort.by("slotDate", "startTime", "id"), desc = Sort.by(Sort.Direction.DESC, "slotDate", "startTime", "id");
+    org.springframework.data.domain.Page<Booking> p = switch (v) {
+      case "current" -> bookings.pageCurrent(player, today, now, Paging.request(page, size, asc));
+      case "previous" -> bookings.pagePrevious(player, today, now, Paging.request(page, size, desc));
+      case "all" -> bookings.pageAll(player, Paging.request(page, size, asc));
+      default -> throw new ApiException(HttpStatus.BAD_REQUEST, "view", "view must be current, previous or all.");
+    };
+    long current = bookings.countCurrent(player, today, now), total = bookings.countByPlayer(player);
+    return new MyBookingsPage(dtos(p.getContent()), p.getNumber(), p.getSize(), p.getTotalElements(), p.getTotalPages(), current, total - current);
+  }
+
+  /**
+   * Booking records, one page at a time (filters as listForFacility), with totals over every matching booking:
+   * paid = online payments kept (Paid, booking not cancelled); refund due = money owed back to players.
+   */
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record FacilityBookingsPage(List<BookingDto> items, int page, int size, long totalItems, int totalPages,
+                                     BigDecimal paidTotal, BigDecimal refundDueTotal, long refundDueCount) {}
+
+  @Transactional(readOnly=true)
+  public FacilityBookingsPage pageForFacility(User admin, String q, String status, Long facilityId, String period, String payment, Integer page, Integer size){
+    var r = Paging.request(page, size, Sort.unsorted());   // validate before loading
+    List<BookingDto> all = listForFacility(admin, q, status, facilityId, period, payment);
+    BigDecimal paid = all.stream().filter(d -> d.payment() != null && "PAID".equals(d.payment().status()) && d.status() != Booking.Status.CANCELLED)
+      .map(d -> d.payment().amount()).reduce(BigDecimal.ZERO, BigDecimal::add);
+    List<BookingDto> owed = all.stream().filter(d -> d.payment() != null && "REFUND_DUE".equals(d.payment().status())).toList();
+    var pg = Paging.PageDto.slice(all, r);
+    return new FacilityBookingsPage(pg.items(), pg.page(), pg.size(), pg.totalItems(), pg.totalPages(), paid,
+      owed.stream().map(d -> d.payment().amount()).reduce(BigDecimal.ZERO, BigDecimal::add), owed.size());
+  }
 
   @Transactional
   public BookingDto cancelMine(User player, Long id){

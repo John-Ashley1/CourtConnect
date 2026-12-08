@@ -38,7 +38,8 @@ public class PaymentController {
 
   /** FR-027: the player's payment history. */
   @GetMapping("/mine") @PreAuthorize("hasRole('PLAYER')")
-  public List<PaymentService.PaymentHistoryDto> mine(@AuthenticationPrincipal User me){ return payments.history(me); }
+  public PaymentService.PaymentsPage mine(@AuthenticationPrincipal User me,
+      @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size){ return payments.historyPage(me, page, size); }
 
   /** Xendit invoice callback (set in Xendit's dashboard → Settings → Webhooks → Invoices paid). */
   @PostMapping("/webhook")

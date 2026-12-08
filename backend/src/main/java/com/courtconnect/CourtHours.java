@@ -1,8 +1,10 @@
 package com.courtconnect;
 import jakarta.persistence.*;
+import org.hibernate.annotations.Check;
 import java.time.LocalTime;
 
 /** Weekly operating hours of a court, one row per day (FR-011). day_of_week: 0 = Sunday … 6 = Saturday. */
+@Check(name="ck_court_hours_day", constraints="day_of_week between 0 and 6")
 @Entity @Table(name="court_hours", uniqueConstraints=@UniqueConstraint(columnNames={"court_id","day_of_week"}))
 public class CourtHours {
   @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;

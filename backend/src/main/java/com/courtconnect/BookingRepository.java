@@ -20,6 +20,24 @@ public interface BookingRepository extends JpaRepository<Booking,Long> {
   @Query("select b from Booking b join fetch b.court c join fetch c.facility where b.player = :player order by b.slotDate, b.startTime")
   List<Booking> findByPlayer(User player);
 
+  /**
+   * My bookings, one page at a time (sorted by the Pageable). Current = Pending or Confirmed and not over yet (an end of
+   * 00:00 after the start means midnight); Previous = everything else (FR-052).
+   */
+  String CURRENT = "b.status in (com.courtconnect.Booking.Status.PENDING, com.courtconnect.Booking.Status.CONFIRMED) "
+    + "and (b.slotDate > :today or (b.slotDate = :today and (b.endTime > :now or b.endTime < b.startTime)))";
+  @Query(value="select b from Booking b join fetch b.court c join fetch c.facility where b.player = :player and " + CURRENT,
+    countQuery="select count(b) from Booking b where b.player = :player and " + CURRENT)
+  org.springframework.data.domain.Page<Booking> pageCurrent(User player, LocalDate today, LocalTime now, org.springframework.data.domain.Pageable page);
+  @Query(value="select b from Booking b join fetch b.court c join fetch c.facility where b.player = :player and not (" + CURRENT + ")",
+    countQuery="select count(b) from Booking b where b.player = :player and not (" + CURRENT + ")")
+  org.springframework.data.domain.Page<Booking> pagePrevious(User player, LocalDate today, LocalTime now, org.springframework.data.domain.Pageable page);
+  @Query(value="select b from Booking b join fetch b.court c join fetch c.facility where b.player = :player",
+    countQuery="select count(b) from Booking b where b.player = :player")
+  org.springframework.data.domain.Page<Booking> pageAll(User player, org.springframework.data.domain.Pageable page);
+  @Query("select count(b) from Booking b where b.player = :player and " + CURRENT)
+  long countCurrent(User player, LocalDate today, LocalTime now);
+
   @Query("select b from Booking b join fetch b.court c join fetch c.facility f join fetch b.player where f.admin = :admin order by b.slotDate, b.startTime")
   List<Booking> findByFacilityAdmin(User admin);
 
@@ -41,6 +59,7 @@ public interface BookingRepository extends JpaRepository<Booking,Long> {
   List<Long> findIdsDueBefore(Booking.Status status, Instant now);
 
   long countByPlayerAndStatus(User player, Booking.Status status);
+  long countByPlayer(User player);
 
   @Query("select count(b) from Booking b where b.court = :court and b.status in :statuses and (b.slotDate > :today or (b.slotDate = :today and b.endTime > :now))")
   long countUpcoming(Court court, LocalDate today, LocalTime now, Collection<Booking.Status> statuses);

@@ -1,4 +1,4 @@
-import { request } from './client'
+import { request, qs } from './client'
 
 // Xendit (test mode): the backend creates a Xendit invoice and the player pays on Xendit's checkout page
 // (GCash, Maya or card). Xendit sends them back to /player/checkout/{id}?paid=1 (or ?cancelled=1); the backend
@@ -19,5 +19,5 @@ export const verifyPayment = (bookingId) => request(`/payments/${bookingId}/veri
 /** Back from Xendit without paying: closes the open checkout (payment Failed); the booking stays Pending. POST /api/payments/{bookingId}/abandon */
 export const abandonPayment = (bookingId) => request(`/payments/${bookingId}/abandon`, { method: 'POST' })
 
-/** The player's payment attempts, newest first (FR-027). GET /api/payments/mine */
-export const listMyPayments = () => request('/payments/mine')
+/** The player's payment attempts, newest first, one page (FR-027). GET /api/payments/mine?page=&size= */
+export const listMyPayments = ({ page = 0, size = 20 } = {}) => request('/payments/mine' + qs({ page, size }))

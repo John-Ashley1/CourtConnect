@@ -1,5 +1,6 @@
 package com.courtconnect;
 import jakarta.persistence.*;
+import org.hibernate.annotations.Check;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -11,6 +12,7 @@ import java.time.Instant;
  * Refunds are not automatic (SRS FR-075): when a paid booking is cancelled the payment becomes REFUND_DUE, and the
  * facility administrator marks it REFUNDED after returning the money (refunded_at, refunded_by).
  */
+@Check(name="ck_payment_amount", constraints="amount > 0")
 @Entity @Table(name="payment", indexes=@Index(name="idx_payment_booking", columnList="booking_id"))
 public class Payment {
   public enum Status { PENDING, PAID, FAILED, REFUND_DUE, REFUNDED }

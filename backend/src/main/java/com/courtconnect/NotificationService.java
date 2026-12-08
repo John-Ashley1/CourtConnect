@@ -25,7 +25,10 @@ public class NotificationService {
   }
 
   @Transactional(readOnly=true)
-  public List<NotificationDto> list(User me){ return repo.findTop100ByUserOrderBySentAtDesc(me).stream().map(NotificationDto::of).toList(); }
+  public Paging.PageDto<NotificationDto> list(User me, boolean unreadOnly, Integer page, Integer size){
+    var r = Paging.request(page, size, org.springframework.data.domain.Sort.unsorted());
+    return Paging.PageDto.of(unreadOnly ? repo.findByUserAndReadAtIsNullOrderBySentAtDescIdDesc(me, r) : repo.findByUserOrderBySentAtDescIdDesc(me, r), NotificationDto::of);
+  }
 
   @Transactional(readOnly=true)
   public long unread(User me){ return repo.countByUserAndReadAtIsNull(me); }

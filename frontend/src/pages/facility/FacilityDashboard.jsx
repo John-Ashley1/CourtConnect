@@ -18,7 +18,7 @@ import { SkeletonPage } from '../../components/Skeleton'
 /** facility-dashboard: today's bookings and figures (FR-060) and the last 7 days' peak hours (FR-062). */
 export default function FacilityDashboard() {
   const { user } = useAuth()
-  const q = useAsync(() => listFacilityBookings({ period: 'today' }), [])
+  const q = useAsync(() => listFacilityBookings({ period: 'today', size: 100 }).then((p) => p.items), [])
 
   return (
     <AppLayout title="Dashboard" description={`${greeting(user.fullName)} Here’s today at your facilities.`}

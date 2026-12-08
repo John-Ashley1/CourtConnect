@@ -25,7 +25,7 @@ export default function CheckIn() {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null) // { booking } | { error, offline }
-  const todayQ = useAsync(() => listFacilityBookings({ period: 'today', status: 'CONFIRMED' }), [])
+  const todayQ = useAsync(() => listFacilityBookings({ period: 'today', status: 'CONFIRMED', size: 100 }).then((p) => p.items), [])
 
   const verify = async (raw = code) => {
     const c = raw.trim().toUpperCase()

@@ -12,6 +12,7 @@ import java.time.LocalTime;
  * column, one slot can never be held by two bookings, whatever the application code does.
  */
 @Entity @Check(name="ck_time_slot_holder", constraints="(status in ('PENDING','BOOKED')) = (booking_id is not null)")
+@org.hibernate.annotations.Check(name="ck_time_slot_times", constraints="end_time <> start_time")
 @Table(name="time_slot",
   uniqueConstraints=@UniqueConstraint(columnNames={"court_id","slot_date","start_time"}),
   indexes=@Index(name="idx_time_slot_court_date", columnList="court_id,slot_date"))

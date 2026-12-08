@@ -330,3 +330,140 @@ Files:
    - Sign in, restart the backend → you are signed out.
    - Put the secret back.
 7. **`.env.example`:** `git status` lists `backend/.env.example` and `frontend/.env.example`, but never `.env`.
+
+---
+
+## 4. Data integrity
+
+### 4.1 Entity and database constraints
+- **Already in place (checked):**
+  - `app_user.email`: unique, not null; the app always stores it lower-case.
+  - `booking.qr_code` (the booking code): unique, not null.
+  - `time_slot`: unique `(court_id, slot_date, start_time)`, so one slot per court, date and start time.
+  - `ck_time_slot_holder`: a slot is PENDING or BOOKED exactly when it has a booking.
+  - `court_hours`: unique `(court_id, day_of_week)`.
+  - `payment.provider_reference` (the Xendit invoice id): unique.
+  - Every required field is `nullable=false`.
+  - Text lengths match the request validation from section 2, e.g. facility name 100, court name 60.
+- **Added:**
+  - `User`: lengths `full_name` 100, `email` 254, `password_hash` 100 (BCrypt hashes are 60 characters), `role` 20. These were `varchar(255)` before, wider than validation allows.
+  - Database check constraints (`@Check`), so the rules hold even if application code is bypassed:
+
+    | Constraint | Rule |
+    |---|---|
+    | `ck_court_values` | `rental_rate > 0`, `slot_minutes` in 30/60/90/120, `payment_hold_minutes` 5–60 |
+    | `ck_booking_values` | `total_fee >= 0`, `hours > 0`, `end_time <> start_time` |
+    | `ck_payment_amount` | `amount > 0` |
+    | `ck_court_hours_day` | `day_of_week` 0–6 |
+    | `ck_time_slot_times` | `end_time <> start_time` |
+- **`docs/sql/hardening.sql`:** Hibernate's `ddl-auto=update` creates these only on **new** tables. Run the script once on an existing database (Supabase SQL editor or `psql -f`).
+  - It changes the `app_user` lengths and adds the checks under the same names.
+  - It also adds status-value checks (`booking`, `time_slot`, `payment`, `app_user.role`), a unique index on `lower(email)`, the unique constraints if they are missing, and the indexes behind the paged lists.
+  - It is safe to run twice and deletes nothing. Checks are added `NOT VALID` and then validated. If an old row breaks a rule, the script prints a NOTICE instead of failing; queries to find such rows are at the end of the file.
+  - It also warns if any foreign key into `booking`, `payment` or `time_slot` is `ON DELETE CASCADE`.
+
+### 4.2 `@Transactional` on multi-step operations (checked, already in place)
+Each of these runs in one transaction: everything is saved, or nothing is.
+
+| Operation | Method |
+|---|---|
+| Booking | `BookingService.hold`: locks the slots, creates the booking, marks the slots PENDING |
+| Cancel | `cancelMine`, `cancelForFacility`: releases the slots, marks the payment REFUND_DUE |
+| Expire | `expireIfOverdue` |
+| Facility confirm | `confirmForFacility` |
+| Payment confirm | `PaymentService.verify`, `webhook`, then `BookingService.confirmPaid` |
+| Payment start and abandon | `startCheckout`, `abandon` |
+| Refund | `BookingService.markRefunded` |
+| Check-in | `CheckInService.checkIn` |
+| Schedule | `ScheduleService.block`, `unblock` |
+| Courts and hours | `CourtService.create`, `update`, `saveHours`, `remove` |
+| Slot generation | `SlotGenerator.regenerate`; the nightly top-up runs one `TransactionTemplate` per court, so one bad court can't roll back the others |
+
+### 4.3 Deleting never removes booking or payment history (checked)
+- **Courts:** `DELETE /api/courts/{id}` is a **soft delete** (`court.removed = true`). The court disappears from Find Courts and the facility's lists, but every booking, payment and the court name in history stay.
+  - It is **refused (409)** while the court has upcoming Pending or Confirmed bookings: "cancel them first".
+- **Facilities:** there is no delete endpoint.
+- **Other relations:** no relation uses `cascade = REMOVE` or `orphanRemoval`. Foreign keys are Hibernate's default (no action), so the database itself refuses to delete a court, booking or user that history points to.
+- **Test:** `DataIntegrityTest.removingACourtKeepsHistory`.
+
+### 4.4 Pagination of growing lists (added)
+
+| Endpoint | Page used by | Order |
+|---|---|---|
+| `GET /api/bookings/mine?view=current\|previous\|all` | My bookings | current: soonest first; previous: newest first |
+| `GET /api/facility-bookings?…filters…` | Booking records | as before |
+| `GET /api/payments/mine` | Payments | newest first |
+| `GET /api/notifications?unread=true\|false` | Notifications | newest first |
+
+- **Parameters:** `page` (0-based, default 0) and `size` (default 20, **max 100**).
+- **400 for:** `page < 0`, `size` outside 1–100, or an unknown `view`. The response uses the usual error shape, with `fieldErrors.page` or `fieldErrors.size`. A page past the end returns an empty `items` list, not an error.
+- **Response:** `{ items, page, size, total_items, total_pages }`, plus totals over **every** match, not just the shown page:
+  - My bookings: `current_count`, `previous_count` (the tab labels)
+  - Booking records: `paid_total`, `refund_due_total`, `refund_due_count`
+  - Payments: `paid_total`, `paid_count`, `failed_count`, `pending_count`
+- **Database paging:** bookings, payments and notifications are paged in the database (`Pageable` with a count query; `totalsByStatus` is a single `group by`). Booking records keep their existing filter code and are sliced afterwards. The list is limited to one facility admin's own facilities.
+- **React:** a new `Pagination` component (Previous / Next, "1–20 of 57 · page 1 of 3", hidden when everything fits on one page) on My bookings, Booking records, Payments and Notifications.
+  - Changing a tab or filter goes back to page 1.
+  - Cancel, refund and confirm reload the current page.
+  - Summary widgets (Home, facility dashboard, check-in "today") ask for just the first page they need.
+
+### 4.5 Duplicate submissions and confirmations
+- **Idempotent payment start (added):** pressing Pay again while the previous Xendit checkout is still open now returns the **same** checkout URL. This covers a double click, the back button and a second tab. It no longer expires the open invoice and creates a new one.
+  - A new checkout is made only after the old one failed, expired or was abandoned.
+  - Separately, a webhook or return that has already been processed doesn't confirm twice (unique `provider_reference`; `confirmPaid` ignores a booking that is already Confirmed).
+- **Buttons (checked; one gap fixed):** every button that sends a request uses `busy` (spinner plus `disabled`) or is disabled while sending. This covers:
+  - sign in, register and reset
+  - booking (CourtDetails) and Pay (Checkout)
+  - cancel, confirm and refund
+  - courts, hours, schedule and check-in
+  - games: post, join, approve, decline, close
+  - profile and password
+  - **Fixed:** Notifications "Mark read" / "Mark all as read" could be clicked repeatedly while sending. They now go busy, one request at a time.
+- **Confirmations (checked):** every delete or cancel asks first with a `ConfirmDialog`:
+  - cancel booking (player and facility), refund, confirm booking
+  - remove court, block/unblock slots, change hours
+  - decline a join request, close a game
+  - change a user's role or status (admin)
+
+### 4.6 Files
+- **Backend:**
+  - New: `Paging.java`
+  - Changed: `BookingRepository`, `BookingService`, `BookingController`, `PaymentRepository`, `PaymentService`, `PaymentController`, `NotificationRepository`, `NotificationService`, `NotificationController`; entities `User`, `Court`, `Booking`, `Payment`, `CourtHours`, `TimeSlot`
+- **Frontend:**
+  - New: `components/Pagination.jsx`
+  - Changed: services `bookingService`, `facilityBookingService`, `paymentService`, `notificationService`; pages `MyBookings`, `BookingRecords`, `Payments`, `Notifications`, `PlayerHome`, `CheckIn`, `FacilityDashboard`
+- **Docs:** `docs/sql/hardening.sql`, this section.
+- **Tests:**
+  - New: `DataIntegrityTest` (3 tests), `TestPages` (helper)
+  - Updated for the paged response shape: the other test classes
+  - `XenditPaymentTest`: now checks the idempotent checkout
+
+### 4.7 Tests
+- **Backend:** `mvnw test` runs **86 tests, 0 failures**. `DataIntegrityTest`:
+  - `growingListsArePaged`: page shape, order, tab counts, size/page limits, totals, unread filter
+  - `databaseConstraints`: a rental rate of 0, a duplicate email and a 101-character name are rejected by the database
+  - `removingACourtKeepsHistory`
+- **Frontend:** `npm run build` passes.
+- **Not run:** `hardening.sql` hasn't been run here (no local PostgreSQL). Run it on a copy of the database first.
+
+### 4.8 Manual test steps (including negative tests)
+1. **Paging:**
+   - Make more than 10 bookings as a player (or lower `PAGE_SIZE` in `MyBookings.jsx`).
+   - My bookings shows 10, with "1–10 of N · page 1 of 2". Next shows the rest. Switching tabs goes back to page 1, and the tab counts stay right.
+2. **Paging limits:**
+   - `GET /api/bookings/mine?size=101` → 400 "size must be 1 to 100."
+   - `?page=-1` → 400.
+   - `?view=someday` → 400.
+   - `?page=99` → 200 with an empty `items` list.
+3. **Totals:** on Payments and Booking records, the summary totals don't change when you go to page 2.
+4. **Idempotent pay:**
+   - On Checkout, press Pay and close the Xendit tab without paying.
+   - Press Pay again: the same Xendit page opens, and Payments shows one Pending attempt, not two.
+   - Choose "cancel payment" or come back from Xendit without paying, then press Pay: a new attempt.
+5. **Double click:** double-click Book, Pay, Cancel or Mark all as read. Only one request is sent: the button shows a spinner and is disabled.
+6. **Confirmations:** remove a court, cancel a booking, block a slot, decline a request. Each asks first; Cancel/Keep leaves everything as it was.
+7. **Delete keeps history:**
+   - Remove a court with an upcoming booking → "can't be removed" (409).
+   - Cancel the booking, then remove the court → it disappears from Find Courts.
+   - The player's previous bookings and payments still show the court name.
+8. **Database rule:** in the SQL editor, `update court set rental_rate = 0 where id = …;` → error `ck_court_values`. Run this after `hardening.sql` on an existing database.

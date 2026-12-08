@@ -145,13 +145,22 @@ class XenditPaymentTest {
     assertThat(b.get("payment").get("status").asText()).isEqualTo("FAILED");
     assertThat(slotStatus(3)).isEqualTo("PENDING");
 
-    // Try again → a new checkout; then the player leaves without paying and tries once more → the open one is closed first
+    // Try again → a new checkout
     checkout(id).andExpect(status().isOk());
     String inv2 = payments.findFirstByBookingOrderByIdDesc(bookings.findById(id).orElseThrow()).orElseThrow().getProviderReference();
     assertThat(inv2).isNotEqualTo(inv1);
+    // Pay pressed again while that checkout is still open (double click, back button, second tab) → the SAME checkout
+    // comes back: no new invoice, nothing expired (idempotent payment start)
     when(xendit.getInvoice(inv2)).thenReturn(invoice(inv2, "PENDING", "250.00", null));
-    checkout(id).andExpect(status().isOk());
+    String again = json.readTree(checkout(id).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("checkout_url").asText();
+    assertThat(again).endsWith("/" + inv2);
+    assertThat(payments.findFirstByBookingOrderByIdDesc(bookings.findById(id).orElseThrow()).orElseThrow().getProviderReference()).isEqualTo(inv2);
+    verify(xendit, never()).expireInvoice(inv2);
+    // The player leaves Xendit without paying (abandon closes it) and tries once more → a fresh checkout
+    when(xendit.expireInvoice(inv2)).thenReturn(invoice(inv2, "EXPIRED", "250.00", null));
+    abandon(id);
     verify(xendit).expireInvoice(inv2);
+    checkout(id).andExpect(status().isOk());
 
     // History: three attempts, newest first
     JsonNode h = getJson("/api/payments/mine", player);
@@ -322,6 +331,6 @@ class XenditPaymentTest {
       .content(json.writeValueAsString(body))).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
   }
   private JsonNode getJson(String url, String token) throws Exception {
-    return json.readTree(mvc.perform(get(url).header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+    return TestPages.items(json.readTree(mvc.perform(get(url).header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8)));
   }
 }

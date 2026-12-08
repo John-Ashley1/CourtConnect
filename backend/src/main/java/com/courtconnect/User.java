@@ -4,10 +4,10 @@ import java.time.Instant;
 @Entity @Table(name="app_user")
 public class User {
   @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;
-  @Column(nullable=false) private String fullName;
-  @Column(nullable=false, unique=true) private String email;
-  @Column(nullable=false) private String passwordHash;
-  @Enumerated(EnumType.STRING) @Column(nullable=false) private Role role = Role.PLAYER;
+  @Column(nullable=false, length=100) private String fullName;
+  @Column(nullable=false, unique=true, length=254) private String email;   // always stored lower-case
+  @Column(nullable=false, length=100) private String passwordHash;   // BCrypt: 60 characters
+  @Enumerated(EnumType.STRING) @Column(nullable=false, length=20) private Role role = Role.PLAYER;
   @Column(nullable=false, updatable=false) private Instant createdAt = Instant.now();
   // Increment 2: optional PH mobile number (ERD: phone_no VARCHAR(20))
   @Column(name="phone_no", length=20) private String phoneNo;

@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { SPORTS } from '../../constants/status'
 import { useAsync } from '../../hooks/useAsync'
 import { listOpenGames, requestToJoin } from '../../services/gameService'
+import { searchCourts } from '../../services/courtService'
 import { fmtGameWhen } from '../../utils/format'
+import { gameDirectionsUrl } from '../../utils/maps'
 import AppLayout from '../../components/AppLayout'
 import AsyncContent from '../../components/AsyncContent'
 import Badge, { StatusBadge } from '../../components/Badge'
@@ -21,6 +23,9 @@ export default function OpenGames() {
   const [joining, setJoining] = useState(null)
   const [busy, setBusy] = useState(false)
   const q = useAsync(() => listOpenGames({ sport, openOnly }), [sport, openOnly])
+  // Courts, to turn a "Facility · Court" location into map directions. Optional: without it, directions search by name.
+  const courtsQ = useAsync(() => searchCourts({}).catch(() => []), [])
+  const courts = courtsQ.data ?? []
 
   const join = async () => {
     setBusy(true)
@@ -59,7 +64,7 @@ export default function OpenGames() {
         {(games) => <>
           <p className="b mb-12" aria-live="polite">{games.length} {games.length === 1 ? 'game' : 'games'}</p>
           <div className="card-grid">
-            {games.map((g) => <GameCard key={g.game_id} g={g} onJoin={() => setJoining(g)} />)}
+            {games.map((g) => <GameCard key={g.game_id} g={g} onJoin={() => setJoining(g)} directions={gameDirectionsUrl(g.location, courts)} />)}
           </div>
         </>}
       </AsyncContent>
@@ -72,7 +77,7 @@ export default function OpenGames() {
   )
 }
 
-export function GameCard({ g, onJoin, preview }) {
+export function GameCard({ g, onJoin, preview, directions }) {
   const left = g.max_players - g.players_joined
   const req = g.my_request?.status
   return (
@@ -91,11 +96,14 @@ export function GameCard({ g, onJoin, preview }) {
         </div>
       </div>
       {!preview && (
-        req === 'PENDING' ? <p className="badge b-pend req-note">Request sent · waiting for host</p>
-          : req === 'APPROVED' ? <p className="badge b-ok req-note">You’re in this game</p>
-          : req === 'DECLINED' ? <p className="badge b-bad req-note">Your request was declined</p>
-          : g.status === 'OPEN' ? <Button onClick={onJoin}>Request to join</Button>
-          : <Button variant="sec" disabled>{g.status === 'FULL' ? 'Game is full' : 'Game is closed'}</Button>
+        <div className="row-wrap">
+          {req === 'PENDING' ? <p className="badge b-pend req-note">Request sent · waiting for host</p>
+            : req === 'APPROVED' ? <p className="badge b-ok req-note">You’re in this game</p>
+            : req === 'DECLINED' ? <p className="badge b-bad req-note">Your request was declined</p>
+            : g.status === 'OPEN' ? <Button onClick={onJoin}>Request to join</Button>
+            : <Button variant="sec" disabled>{g.status === 'FULL' ? 'Game is full' : 'Game is closed'}</Button>}
+          {directions && <Button variant="sec" icon="map" href={directions} aria-label={`Get directions to ${g.location} (opens in a new tab)`}>Get directions</Button>}
+        </div>
       )}
     </article>
   )

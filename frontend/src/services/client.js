@@ -1,13 +1,13 @@
 import { api, ApiError } from '../api'
 
-export const NOT_BUILT_MESSAGE = 'Available in a later increment.'
+export const NOT_BUILT_MESSAGE = 'Not available yet.'
 
 /**
  * Calls the backend for a feature service. Pages never call this directly — they call service functions.
  *
  * While a feature's API doesn't exist yet, Spring answers with its own generic
  * 404 "Not Found" (or 405 "Method Not Allowed"). That becomes an ApiError with notBuilt = true,
- * and pages show "Available in a later increment" instead of an error.
+ * and pages show "Not available yet" instead of an error.
  * Real "not found" answers from our controllers carry their own message, so they pass through.
  */
 export async function request(path, options) {

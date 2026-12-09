@@ -78,6 +78,16 @@ class AdminReportTest {
       .andExpect(status().isUnauthorized());
     call("PATCH", "/api/admin/users/" + playerUser.getId(), sys, Map.of("status", "ACTIVE")).andExpect(status().isOk());
     assertThat(login("rp-" + n + "@test.local")).isNotBlank();
+
+    // A facility administrator who manages a facility keeps the role (the facility would have no manager)
+    call("POST", "/api/facilities", fac, Map.of("name", "Kept Hub " + n, "phone", "09170000009", "address", "9 K St", "city", "Cebu City"))
+      .andExpect(status().isCreated());
+    call("PATCH", "/api/admin/users/" + facUser.getId(), sys, Map.of("role", "PLAYER")).andExpect(status().isConflict())
+      .andExpect(jsonPath("$.message").value(containsString("manages 1 facility")));
+    assertThat(users.findById(facUser.getId()).orElseThrow().getRole()).isEqualTo(Role.FACILITY_ADMIN);
+    call("GET", "/api/auth/me", fac, null).andExpect(status().isOk());   // not signed out by the refused change
+    // ...but can still be deactivated
+    call("PATCH", "/api/admin/users/" + facUser.getId(), sys, Map.of("status", "DEACTIVATED")).andExpect(status().isOk());
   }
 
   @Test void facilityReportSummaryAndMonitoring() throws Exception {

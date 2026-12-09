@@ -69,7 +69,8 @@ export default function AdminUsers() {
                 { key: 'name', label: 'Name', render: (u) => <><b>{u.full_name}</b>{u.is_me && <> <Badge tone="info">You</Badge></>}</> },
                 { key: 'email', label: 'Email' },
                 { key: 'role', label: 'Role', render: (u) => (
-                  <select className="inp inp-sm" aria-label={`Role for ${u.full_name}`} value={u.role} disabled={u.is_me}
+                  <select className="inp inp-sm" aria-label={`Role for ${u.full_name}`} value={u.role} disabled={u.is_me || (u.role === 'FACILITY_ADMIN' && u.facilities > 0)}
+                    title={u.role === 'FACILITY_ADMIN' && u.facilities > 0 ? `Manages ${u.facilities} ${u.facilities === 1 ? 'facility' : 'facilities'}, so the role stays Facility Administrator` : undefined}
                     onChange={(e) => setAsk({ kind: 'role', user: u, value: e.target.value })}>
                     {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                   </select>
@@ -95,7 +96,7 @@ export default function AdminUsers() {
 
       <ConfirmDialog open={ask?.kind === 'role'} busy={busy} title="Change role?" confirmLabel="Change role"
         onCancel={() => setAsk(null)} onConfirm={apply}>
-        {ask?.kind === 'role' && `${ask.user.full_name} will become a ${ROLE_LABELS[ask.value]}. They’ll be signed out and see only the menus and data for that role when they sign in again.${ask.user.facilities && ask.value !== 'FACILITY_ADMIN' ? `\n\nThey manage ${ask.user.facilities} ${ask.user.facilities === 1 ? 'facility' : 'facilities'}. These stay listed for players, but no one can manage them until a facility administrator role is given back.` : ''}`}
+        {ask?.kind === 'role' && `${ask.user.full_name} will become a ${ROLE_LABELS[ask.value]}. They’ll be signed out and see only the menus and data for that role when they sign in again.`}
       </ConfirmDialog>
       <ConfirmDialog open={ask?.kind === 'status'} busy={busy} danger={ask?.value === 'DEACTIVATED'}
         title={ask?.kind === 'status' ? `${ask.value === 'ACTIVE' ? 'Activate' : 'Deactivate'} ${ask.user.full_name}?` : ''}

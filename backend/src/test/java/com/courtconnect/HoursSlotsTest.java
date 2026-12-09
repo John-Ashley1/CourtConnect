@@ -61,6 +61,16 @@ class HoursSlotsTest {
     assertThat(slotsOn(today.plusDays(1)).get(15).get("end_time").asText()).isEqualTo("22:00:00");
   }
 
+  /** ISS-03 (Increment 3): opening and closing on the half hour (the Hours page offers 30-minute steps). */
+  @Test void halfHourOpeningAndClosingTimes() throws Exception {
+    JsonNode saved = body(call("PUT", "/api/courts/" + courtId + "/hours", admin, hours(60, 20, week("07:30:00", "11:30:00"))).andExpect(status().isOk()));
+    assertThat(saved.get("operating_hours").get(2).get("open_time").asText()).isEqualTo("07:30:00");
+    assertThat(saved.get("operating_hours").get(2).get("close_time").asText()).isEqualTo("11:30:00");
+    JsonNode day = slotsOn(today.plusDays(2));   // (11:30 − 7:30) ÷ 60 = 4 one-hour slots
+    assertThat(day).extracting(s -> s.get("start_time").asText()).containsExactly("07:30:00", "08:30:00", "09:30:00", "10:30:00");
+    assertThat(day.get(3).get("end_time").asText()).isEqualTo("11:30:00");
+  }
+
   @Test void savingHoursRegeneratesSlots() throws Exception {
     LocalDate monday = today.plusDays(1).with(TemporalAdjusters.nextOrSame(DayOfWeek.MONDAY));
     LocalDate tuesday = monday.plusDays(1);

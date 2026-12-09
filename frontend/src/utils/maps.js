@@ -14,3 +14,17 @@ export function distanceKm(a, b) {
 /** FR-034: Google Maps directions to a facility, opened in a new tab (uses the player's own location there). */
 export const directionsUrl = ({ latitude, longitude }) =>
   `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`
+
+/** Google Maps search for a place typed as text (e.g. an open game's "Other location"). */
+export const placeSearchUrl = (text) =>
+  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}`
+
+/**
+ * Directions for an open game. A game posted at a listed court stores "Facility · Court" as its location: that
+ * facility's map position is used. A typed location is searched in Google Maps as written.
+ * courts: the list from searchCourts (may be empty if it couldn't load).
+ */
+export function gameDirectionsUrl(location, courts = []) {
+  const c = courts.find((x) => `${x.facility.name} · ${x.court_name}` === location)
+  return c && c.facility.latitude != null ? directionsUrl(c.facility) : placeSearchUrl(location)
+}

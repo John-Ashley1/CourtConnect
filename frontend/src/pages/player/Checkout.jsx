@@ -198,7 +198,7 @@ function CheckoutBody({ initial, online }) {
         )}
 
         {!online && (
-          <Card title="Waiting for the facility" subtitle="Online payment isn’t available yet.">
+          <Card title="Waiting for the facility" subtitle="Online payment is unavailable right now. Try again later or ask the facility.">
             <p className="small mt-8">
               {b.facility.name} reviews new bookings and confirms them. Arrange payment of <b>{peso(b.total_fee)}</b> with the facility
               (contact {b.facility.phone}). Once it’s confirmed, the booking shows as <b>Confirmed</b> in My bookings with its QR code.

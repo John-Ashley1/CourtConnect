@@ -30,14 +30,19 @@ public class PushSender {
   private final String credentialsPath;
   private FirebaseMessaging messaging;
 
-  public PushSender(@Value("${app.push.credentials:}") String credentialsPath){ this.credentialsPath = credentialsPath.trim(); }
+  private final int connectMs, readMs;
+
+  public PushSender(@Value("${app.push.credentials:}") String credentialsPath,
+                    @Value("${app.push.connect-timeout-ms:5000}") int connectMs, @Value("${app.push.read-timeout-ms:10000}") int readMs){
+    this.credentialsPath = credentialsPath.trim(); this.connectMs = connectMs; this.readMs = readMs; }
 
   @PostConstruct void init(){
     if (credentialsPath.isEmpty()) { log.info("Push: FIREBASE_CREDENTIALS not set. Push notifications are off; in-app notifications still work."); return; }
     Path p = Path.of(credentialsPath);
     if (!Files.isReadable(p)) { log.warn("Push: the FIREBASE_CREDENTIALS file can't be read. Push notifications are off."); return; }
     try (InputStream in = new FileInputStream(p.toFile())) {
-      FirebaseOptions options = FirebaseOptions.builder().setCredentials(GoogleCredentials.fromStream(in)).build();
+      FirebaseOptions options = FirebaseOptions.builder().setCredentials(GoogleCredentials.fromStream(in))
+        .setConnectTimeout(connectMs).setReadTimeout(readMs).build();
       FirebaseApp app = FirebaseApp.getApps().stream().filter(a -> a.getName().equals("courtconnect")).findFirst()
         .orElseGet(() -> FirebaseApp.initializeApp(options, "courtconnect"));
       messaging = FirebaseMessaging.getInstance(app);
@@ -55,6 +60,7 @@ public class PushSender {
     List<Message> msgs = tokens.stream().map(t -> Message.builder().setToken(t).putAllData(data)
       .setWebpushConfig(WebpushConfig.builder().putHeader("Urgency", "high").putHeader("TTL", "86400").build()).build()).toList();
     List<String> dead = new ArrayList<>();
+    long t0 = Outbound.start();
     try {
       BatchResponse r = messaging.sendEach(msgs);
       for (int i = 0; i < r.getResponses().size(); i++) {
@@ -63,7 +69,9 @@ public class PushSender {
       }
       if (r.getFailureCount() > 0) log.info("Push: {} of {} messages not delivered ({} tokens removed).", r.getFailureCount(), msgs.size(), dead.size());
     } catch (FirebaseMessagingException e) {
-      log.warn("Push: Firebase refused the batch ({}).", e.getMessagingErrorCode());
+      log.warn("External call failed: service=Firebase op=send-push status={} duration={}ms", e.getMessagingErrorCode(), Outbound.ms(t0));
+    } catch (RuntimeException e) {   // network trouble surfaces here too; push is best effort, in-app notifications are already saved
+      Outbound.failed(log, "Firebase", "send-push", e, t0, null);
     }
     return dead;
   }

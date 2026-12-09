@@ -1,9 +1,11 @@
 package com.courtconnect;
 import jakarta.persistence.*;
+import org.hibernate.annotations.Check;
 import java.math.BigDecimal;
 import java.time.Instant;
 
 /** A bookable court at a facility (FR-008, FR-009). Slot length and payment hold time are per court (FR-011, FR-019). */
+@Check(name="ck_court_values", constraints="rental_rate > 0 and slot_minutes in (30, 60, 90, 120) and payment_hold_minutes between 5 and 60")
 @Entity @Table(name="court")
 public class Court {
   @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAsync } from '../../hooks/useAsync'
 import { useCountdown } from '../../hooks/useCountdown'
 import { cancelBooking, listMyBookings } from '../../services/bookingService'
@@ -13,6 +13,9 @@ import QrCode from '../../components/QrCode'
 import { SkeletonPage } from '../../components/Skeleton'
 import Tabs, { TabPanel } from '../../components/Tabs'
 import { useToast } from '../../components/Toast'
+import Pagination from '../../components/Pagination'
+
+const PAGE_SIZE = 10
 
 const startsAt = (b) => new Date(`${b.slot.slot_date}T${b.slot.start_time}`).getTime()
 const endsAt = (b) => new Date(`${b.slot.slot_date}T${b.end_time}`).getTime()
@@ -21,22 +24,27 @@ const isCurrent = (b) => (b.status === 'PENDING' || b.status === 'CONFIRMED') &&
 /** Eligible to cancel (FR-053): current and not started yet. The server checks the same rule. */
 const canCancel = (b) => isCurrent(b) && startsAt(b) > Date.now()
 
-/** player-my-bookings: current/previous tabs, QR, pay now, cancel. */
+/** player-my-bookings: current/previous tabs (paged on the server), QR, pay now, cancel. */
 export default function MyBookings() {
   const toast = useToast()
-  const q = useAsync(() => listMyBookings(), [])
   const [tab, setTab] = useState('cur')
+  const [page, setPage] = useState(0)
+  const q = useAsync(() => listMyBookings({ view: tab === 'cur' ? 'current' : 'previous', page, size: PAGE_SIZE }), [tab, page])
   const [qr, setQr] = useState(null)
   const [cancelling, setCancelling] = useState(null)
   const [busy, setBusy] = useState(false)
+  // Tab counts stay visible while the next page loads.
+  const [counts, setCounts] = useState(null)
+  useEffect(() => { if (q.data) setCounts({ cur: q.data.current_count, prev: q.data.previous_count }) }, [q.data])
+  const changeTab = (t) => { setTab(t); setPage(0) }
 
   const doCancel = async () => {
     setBusy(true)
     try {
       const updated = await cancelBooking(cancelling.booking_id)
-      q.setData((rows) => rows.map((r) => (r.booking_id === updated.booking_id ? updated : r)))
       toast(`Booking ${updated.qr_code} cancelled. The slot is available again.`)
       setCancelling(null)
+      q.reload()   // it moves from Current to Previous, and the counts change
     } catch (ex) {
       toast(ex.message, 'err')
       setCancelling(null)
@@ -44,39 +52,36 @@ export default function MyBookings() {
     } finally { setBusy(false) }
   }
 
+  const noneAtAll = counts && counts.cur + counts.prev === 0
   return (
     <AppLayout title="My bookings" description="Your current and previous bookings, QR codes and cancellations."
       actions={<><Button variant="sec" to="/player/payments" icon="card">Payment history</Button><Button to="/player/courts" icon="plus">Book a court</Button></>}>
-      <AsyncContent state={q} loading={<SkeletonPage rows={4} />} errorTitle="Can’t load your bookings"
-        reassurance="Your bookings haven’t changed."
-        isEmpty={(d) => !d.length}
-        empty={<EmptyState icon="ticket" title="No bookings yet" action={<Button to="/player/courts">Find a court</Button>}>
+      {noneAtAll ? (
+        <EmptyState icon="ticket" title="No bookings yet" action={<Button to="/player/courts">Find a court</Button>}>
           When you book a court, it shows up here with its QR code.
-        </EmptyState>}>
-        {(rows) => {
-          const current = rows.filter(isCurrent)
-          const previous = rows.filter((b) => !isCurrent(b)).reverse()
-          const list = tab === 'cur' ? current : previous
-          return <>
-            <Tabs idPrefix="bk" label="Booking period" value={tab} onChange={setTab}
-              tabs={[{ id: 'cur', label: 'Current', count: current.length }, { id: 'prev', label: 'Previous', count: previous.length }]} />
-            <TabPanel idPrefix="bk" value={tab}>
-              {!list.length ? (
-                <EmptyState icon="ticket" title={tab === 'cur' ? 'No upcoming bookings' : 'No previous bookings'}
-                  action={tab === 'cur' && <Button to="/player/courts">Find a court</Button>}>
-                  {tab === 'cur' ? 'Bookings you make will show up here.' : 'Past, cancelled and expired bookings show up here.'}
-                </EmptyState>
-              ) : (
-                <div className="stack-12">
-                  {list.map((b) => (
-                    <BookingRow key={b.booking_id} b={b} current={tab === 'cur'} onQr={() => setQr(b)} onCancel={() => setCancelling(b)} />
-                  ))}
-                </div>
-              )}
-            </TabPanel>
-          </>
-        }}
-      </AsyncContent>
+        </EmptyState>
+      ) : <>
+        <Tabs idPrefix="bk" label="Booking period" value={tab} onChange={changeTab}
+          tabs={[{ id: 'cur', label: 'Current', count: counts?.cur }, { id: 'prev', label: 'Previous', count: counts?.prev }]} />
+        <TabPanel idPrefix="bk" value={tab}>
+          <AsyncContent state={q} loading={<SkeletonPage rows={4} />} errorTitle="Can’t load your bookings"
+            reassurance="Your bookings haven’t changed."
+            isEmpty={(d) => !d.items.length}
+            empty={<EmptyState icon="ticket" title={tab === 'cur' ? 'No upcoming bookings' : 'No previous bookings'}
+              action={tab === 'cur' && <Button to="/player/courts">Find a court</Button>}>
+              {tab === 'cur' ? 'Bookings you make will show up here.' : 'Past, cancelled and expired bookings show up here.'}
+            </EmptyState>}>
+            {(data) => <>
+              <div className="stack-12">
+                {data.items.map((b) => (
+                  <BookingRow key={b.booking_id} b={b} current={tab === 'cur' && isCurrent(b)} onQr={() => setQr(b)} onCancel={() => setCancelling(b)} />
+                ))}
+              </div>
+              <Pagination data={data} onPage={setPage} busy={q.status === 'loading'} label="bookings" />
+            </>}
+          </AsyncContent>
+        </TabPanel>
+      </>}
 
       <Modal open={!!qr} title={qr?.qr_code ?? ''} onClose={() => setQr(null)}
         footer={<>

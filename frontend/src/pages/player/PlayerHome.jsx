@@ -22,7 +22,7 @@ const isUpcoming = (b) => (b.status === 'PENDING' || b.status === 'CONFIRMED') &
 /** player-home: next booking (with weather), quick search, account, open games with spots, latest notifications. */
 export default function PlayerHome() {
   const { user } = useAuth()
-  const q = useAsync(() => listMyBookings(), [])
+  const q = useAsync(() => listMyBookings({ view: 'current', size: 20 }).then((p) => p.items), [])   // the next few; My bookings pages through the rest
   return (
     <AppLayout title="Home" description={`${greeting(user.fullName)} Here is what is coming up.`}
       actions={<>
@@ -105,7 +105,7 @@ function OpenGamesPreview() {
 
 /** FR-057: the three most recent notifications. */
 function LatestNotifications() {
-  const q = useAsync(() => listMyNotifications(), [])
+  const q = useAsync(() => listMyNotifications({ size: 3 }).then((p) => p.items), [])
   return (
     <AsyncContent state={q} loading={<SkeletonPage rows={2} />} errorTitle="Can’t load notifications"
       isEmpty={(d) => !d.length}

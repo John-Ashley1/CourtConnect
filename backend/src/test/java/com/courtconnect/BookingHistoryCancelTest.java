@@ -196,6 +196,6 @@ class BookingHistoryCancelTest {
   }
   private JsonNode body(ResultActions r) throws Exception {
     String s = r.andReturn().getResponse().getContentAsString();
-    return s.isEmpty() ? json.nullNode() : json.readTree(s);
+    return TestPages.items(s.isEmpty() ? json.nullNode() : json.readTree(s));
   }
 }

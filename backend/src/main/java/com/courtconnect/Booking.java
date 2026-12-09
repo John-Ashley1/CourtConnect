@@ -1,5 +1,6 @@
 package com.courtconnect;
 import jakarta.persistence.*;
+import org.hibernate.annotations.Check;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -10,6 +11,7 @@ import java.time.LocalTime;
  * Date and times are copied from the slots, so the booking keeps its history after the slots are released.
  * Pending → Confirmed (paid) · Pending → Expired (not paid in time, FR-019) · Pending/Confirmed → Cancelled (FR-053, FR-018).
  */
+@Check(name="ck_booking_values", constraints="total_fee >= 0 and hours > 0 and end_time <> start_time")
 @Entity @Table(name="booking", indexes={
   @Index(name="idx_booking_player", columnList="player_id"),
   @Index(name="idx_booking_court_date", columnList="court_id,slot_date"),

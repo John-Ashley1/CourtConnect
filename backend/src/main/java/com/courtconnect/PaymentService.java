@@ -73,8 +73,14 @@ public class PaymentService {
     // If it was, the booking is now confirmed; send the player to the "back from Xendit" page, which shows that.
     Optional<Payment> previous = payments.findFirstByBookingOrderByIdDesc(b).filter(p -> p.getStatus() == Payment.Status.PENDING);
     if (previous.isPresent() && previous.get().getProviderReference() != null) {
-      apply(b, previous.get(), xendit.getInvoice(previous.get().getProviderReference()));
+      Invoice open = xendit.getInvoice(previous.get().getProviderReference());
+      apply(b, previous.get(), open);
       if (previous.get().getStatus() == Payment.Status.PAID) return new CheckoutResponse(back + "?paid=1");
+      // Idempotent: a second "Pay" (double click, back button, two tabs) reuses the checkout that is still open
+      // instead of creating another invoice. Its expiry is the booking's payment deadline, so it is still valid.
+      if (previous.get().getStatus() == Payment.Status.PENDING && "PENDING".equals(open.status()) && open.invoiceUrl() != null
+          && b.getStatus() == Booking.Status.PENDING && clock.now().isBefore(b.getPaymentDeadline()))
+        return new CheckoutResponse(open.invoiceUrl());
     }
     long secondsLeft = Duration.between(clock.now(), b.getPaymentDeadline()).getSeconds();
     if (b.getStatus() != Booking.Status.PENDING || secondsLeft <= 0)
@@ -140,13 +146,31 @@ public class PaymentService {
 
   /** FR-027: every payment attempt of the player's bookings, newest first. */
   @Transactional(readOnly = true)
-  public List<PaymentHistoryDto> history(User player){
-    return payments.findByPlayer(player).stream().map(p -> {
+  /** One page of the history, plus totals over all of the player's payments (the summary cards). */
+  @com.fasterxml.jackson.databind.annotation.JsonNaming(com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record PaymentsPage(List<PaymentHistoryDto> items, int page, int size, long totalItems, int totalPages,
+                             BigDecimal paidTotal, long paidCount, long failedCount, long pendingCount) {}
+
+  @Transactional(readOnly = true)
+  public PaymentsPage historyPage(User player, Integer page, Integer size){
+    Paging.PageDto<PaymentHistoryDto> p = history(player, page, size);
+    BigDecimal paid = BigDecimal.ZERO; long paidN = 0, failedN = 0, pendingN = 0;
+    for (Object[] row : payments.totalsByStatus(player)) {
+      Payment.Status st = (Payment.Status) row[0]; long n = ((Number) row[1]).longValue();
+      if (st == Payment.Status.PAID) { paidN = n; paid = (BigDecimal) row[2]; }
+      else if (st == Payment.Status.FAILED) failedN = n;
+      else if (st == Payment.Status.PENDING) pendingN = n;
+    }
+    return new PaymentsPage(p.items(), p.page(), p.size(), p.totalItems(), p.totalPages(), paid, paidN, failedN, pendingN);
+  }
+
+  Paging.PageDto<PaymentHistoryDto> history(User player, Integer page, Integer size){
+    return Paging.PageDto.of(payments.pageByPlayer(player, Paging.request(page, size, org.springframework.data.domain.Sort.unsorted())), p -> {
       Booking b = p.getBooking();
       return new PaymentHistoryDto(p.getId(), b.getId(), b.getQrCode(), b.getStatus().name(), b.getCourt().getCourtName(),
         b.getCourt().getFacility().getName(), b.getSlotDate().toString(), BookingDtos.hms(b.getStartTime()), BookingDtos.hms(b.getEndTime()),
         p.getMethod(), p.getAmount(), p.getStatus().name(), p.getProvider(), p.getProviderReference(), p.getCreatedAt(), p.getPaidAt());
-    }).toList();
+    });
   }
 
   /**

@@ -61,7 +61,7 @@ class FacilityReviewTest {
     expiry.run();
     assertThat(body(call("GET", "/api/bookings/" + id, player, null)).get("status").asText()).isEqualTo("CONFIRMED");
     // Shows up as Confirmed in the facility's records
-    call("GET", "/api/facility-bookings?status=CONFIRMED", admin, null).andExpect(jsonPath("$[0].booking_id").value(id));
+    call("GET", "/api/facility-bookings?status=CONFIRMED", admin, null).andExpect(jsonPath("$.items[0].booking_id").value(id));
   }
 
   @Test void cannotConfirmExpiredOrCancelled() throws Exception {
@@ -151,6 +151,6 @@ class FacilityReviewTest {
   }
   private JsonNode body(ResultActions r) throws Exception {
     String x = r.andReturn().getResponse().getContentAsString();
-    return x.isEmpty() ? json.nullNode() : json.readTree(x);
+    return TestPages.items(x.isEmpty() ? json.nullNode() : json.readTree(x));
   }
 }

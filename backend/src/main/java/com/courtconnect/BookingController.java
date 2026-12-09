@@ -21,7 +21,8 @@ public class BookingController {
   // ---- player ----
 
   @GetMapping("/api/bookings/mine") @PreAuthorize("hasRole('PLAYER')")
-  public List<BookingDto> mine(@AuthenticationPrincipal User me){ expiry.run(); return bookings.listMine(me); }
+  public BookingService.MyBookingsPage mine(@AuthenticationPrincipal User me, @RequestParam(required=false) String view,
+      @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size){ expiry.run(); return bookings.pageMine(me, view, page, size); }
 
   @GetMapping("/api/bookings/{bookingId}") @PreAuthorize("hasRole('PLAYER')")
   public BookingDto get(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ expiry.run(); return bookings.getMine(me, bookingId); }
@@ -39,11 +40,12 @@ public class BookingController {
   // ---- facility administrator ----
 
   @GetMapping("/api/facility-bookings") @PreAuthorize("hasRole('FACILITY_ADMIN')")
-  public List<BookingDto> facilityBookings(@AuthenticationPrincipal User me, @RequestParam(required=false) String q,
+  public BookingService.FacilityBookingsPage facilityBookings(@AuthenticationPrincipal User me, @RequestParam(required=false) String q,
       @RequestParam(required=false) String status, @RequestParam(required=false) Long facilityId,
-      @RequestParam(defaultValue="upcoming") String period, @RequestParam(required=false) String payment){
+      @RequestParam(defaultValue="upcoming") String period, @RequestParam(required=false) String payment,
+      @RequestParam(required=false) Integer page, @RequestParam(required=false) Integer size){
     expiry.run();
-    return bookings.listForFacility(me, q, status, facilityId, period, payment);
+    return bookings.pageForFacility(me, q, status, facilityId, period, payment, page, size);
   }
 
   @GetMapping("/api/facility-bookings/{bookingId}/history") @PreAuthorize("hasRole('FACILITY_ADMIN')")

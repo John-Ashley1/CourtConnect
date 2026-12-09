@@ -123,6 +123,6 @@ class CheckInTest {
     } catch (Exception e) { throw new IllegalStateException(e); }
   }
   private JsonNode getJson(String url, String token) throws Exception {
-    return json.readTree(mvc.perform(get(url).header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8));
+    return TestPages.items(json.readTree(mvc.perform(get(url).header("Authorization", "Bearer " + token)).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)));
   }
 }

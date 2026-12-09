@@ -21,8 +21,8 @@ import java.util.Map;
 
 /**
  * Every API error uses the same JSON shape:
- * { "timestamp", "status", "error", "message", "path", "fieldErrors": { field: message } }
- * "message" is always present (the frontend shows it); "fieldErrors" only for form problems.
+ * { "timestamp", "status", "error", "message", "path", "fieldErrors": { field: message } }  (fieldErrors is {} when there are none)
+ * "message" is always present (the frontend shows it); "fieldErrors" lists form problems. No stack traces or exception names.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -35,7 +35,7 @@ public class ApiExceptionHandler {
     b.put("error", status.getReasonPhrase());
     b.put("message", message);
     b.put("path", path);
-    if (fieldErrors != null && !fieldErrors.isEmpty()) b.put("fieldErrors", fieldErrors);
+    b.put("fieldErrors", fieldErrors == null ? Map.of() : fieldErrors);   // always present ({} when none), one shape for every error
     return b;
   }
 
@@ -58,6 +58,17 @@ public class ApiExceptionHandler {
     });
     String first = fields.values().stream().findFirst().orElse("Check the form and try again.");
     return respond(HttpStatus.BAD_REQUEST, first, req, fields);
+  }
+
+  /** Bean Validation outside a request body (e.g. an entity checked on save): 400 with the rule's message, never 500. */
+  @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+  public ResponseEntity<Map<String,Object>> constraint(jakarta.validation.ConstraintViolationException e, HttpServletRequest req){
+    Map<String,String> fields = new LinkedHashMap<>();
+    e.getConstraintViolations().forEach(v -> {
+      String path = v.getPropertyPath().toString();
+      fields.putIfAbsent(path.substring(path.lastIndexOf('.') + 1), v.getMessage());
+    });
+    return respond(HttpStatus.BAD_REQUEST, fields.values().stream().findFirst().orElse("Check the form and try again."), req, fields);
   }
 
   @ExceptionHandler(ApiException.class)

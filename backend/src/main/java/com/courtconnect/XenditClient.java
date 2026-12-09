@@ -98,7 +98,8 @@ public class XenditClient {
             code = err.path("error_code").asText(); message = err.path("message").asText(); } catch (Exception ignored) {}
       log.warn("Xendit answered {} {}: {}", e.getStatusCode().value(), code, message);
       if (e.getStatusCode().value() == 401 || e.getStatusCode().value() == 403)
-        throw new ApiException(HttpStatus.BAD_GATEWAY, "Xendit rejected the server's key. Check XENDIT_SECRET_KEY. You haven't been charged.");
+        { log.warn("Xendit rejected the server's key: check XENDIT_SECRET_KEY.");   // the setting's name goes to the log, not to players
+        throw new ApiException(HttpStatus.BAD_GATEWAY, "Online payment isn't available right now. You haven't been charged."); }
       if (e.getStatusCode().value() == 400 && !message.isBlank())
         throw new ApiException(HttpStatus.BAD_GATEWAY, "Xendit couldn't create the payment: " + message + " You haven't been charged.");
       throw new ApiException(HttpStatus.BAD_GATEWAY, "Xendit couldn't process the request. You haven't been charged. Try again.");

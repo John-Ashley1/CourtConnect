@@ -59,7 +59,7 @@ class XenditPaymentTest {
     assertThat(getJson("/api/payments/config", player).get("online_payment").asBoolean()).isFalse();
     long id = book(0);
     checkout(id).andExpect(status().isServiceUnavailable())
-      .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("XENDIT_SECRET_KEY")));
+      .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("isn't available right now")));
     assertThat(getJson("/api/bookings/" + id, player).get("status").asText()).isEqualTo("PENDING");   // hold kept
     verify(xendit, never()).createInvoice(anyString(), any(), anyString(), anyLong(), anyString(), anyString(), anyList());
   }

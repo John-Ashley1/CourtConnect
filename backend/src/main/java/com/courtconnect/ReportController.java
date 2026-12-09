@@ -28,7 +28,7 @@ public class ReportController {
 
   /** { role } or { status }. */
   @PatchMapping("/api/admin/users/{userId}") @PreAuthorize("hasRole('SYSTEM_ADMIN')")
-  public AdminService.AdminUserDto change(@AuthenticationPrincipal User me, @PathVariable Long userId, @RequestBody AdminService.UserChange c){
+  public AdminService.AdminUserDto change(@AuthenticationPrincipal User me, @PathVariable Long userId, @jakarta.validation.Valid @RequestBody AdminService.UserChange c){
     return admin.change(me, userId, c);
   }
 }

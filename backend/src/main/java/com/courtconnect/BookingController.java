@@ -60,7 +60,7 @@ public class BookingController {
   public BookingDto facilityCancel(@AuthenticationPrincipal User me, @PathVariable Long bookingId){ expiry.run(); return bookings.cancelForFacility(me, bookingId); }
 
   @PostMapping("/api/slots/{slotId}/block") @PreAuthorize("hasRole('FACILITY_ADMIN')")
-  public SlotDto block(@AuthenticationPrincipal User me, @PathVariable Long slotId, @RequestBody(required=false) BlockRequest r){
+  public SlotDto block(@AuthenticationPrincipal User me, @PathVariable Long slotId, @Valid @RequestBody(required=false) BlockRequest r){
     return schedule.block(me, slotId, r == null ? null : r.reason()); }
 
   @PostMapping("/api/slots/{slotId}/unblock") @PreAuthorize("hasRole('FACILITY_ADMIN')")

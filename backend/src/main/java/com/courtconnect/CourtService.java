@@ -117,7 +117,7 @@ public class CourtService {
   public CourtDto saveHours(User admin, Long courtId, HoursRequest r){
     Court c = owned(admin, courtId);
     if (!SLOT_LENGTHS.contains(r.slotMinutes())) throw new ApiException(HttpStatus.BAD_REQUEST, "slot_minutes", "Choose a slot length of 30, 60, 90 or 120 minutes.");
-    if (r.paymentHoldMinutes() < 5 || r.paymentHoldMinutes() > 60) throw new ApiException(HttpStatus.BAD_REQUEST, "lim", "Enter 5 to 60 minutes.");
+    if (r.paymentHoldMinutes() < 5 || r.paymentHoldMinutes() > 60) throw new ApiException(HttpStatus.BAD_REQUEST, "payment_hold_minutes", "Enter 5 to 60 minutes.");
     Map<Integer,DayHours> byDay = new HashMap<>();
     for (DayHours d : r.operatingHours()) {
       if (byDay.put(d.dayOfWeek(), d) != null) throw new ApiException(HttpStatus.BAD_REQUEST, "Each day can appear only once.");

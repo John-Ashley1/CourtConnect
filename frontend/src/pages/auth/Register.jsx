@@ -25,7 +25,9 @@ export default function Register() {
   const validate = () => {
     const err = {}
     if (form.fullName.trim().length < 2) err.fullName = 'Enter your full name.'
+    else if (form.fullName.trim().length > 100) err.fullName = 'Full name must be 2 to 100 characters.'
     if (!form.email.trim()) err.email = 'Enter your email address.'
+    else if (form.email.trim().length > 254) err.email = 'Email must be 254 characters or fewer.'
     else if (!EMAIL_RE.test(form.email.trim())) err.email = 'Enter a valid email, like name@example.com.'
     const pwErr = newPasswordError(form.password)
     if (pwErr) err.password = pwErr

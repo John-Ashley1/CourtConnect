@@ -39,8 +39,14 @@ public class SecurityConfig {
   }
   @Bean PasswordEncoder passwordEncoder(){ return new BCryptPasswordEncoder(); }
   @Bean CorsConfigurationSource corsConfigurationSource(@Value("${app.cors-origin}") String origin){
+    // Only the frontend's own origin(s) (FRONTEND_ORIGIN, comma-separated). A wildcard is refused so a typo can't open
+    // the API to every website.
+    List<String> origins = java.util.Arrays.stream(origin.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+    if (origins.isEmpty() || origins.stream().anyMatch(o -> o.contains("*")))
+      throw new IllegalStateException("FRONTEND_ORIGIN must be the frontend's address, like http://localhost:5173 (no \"*\").");
     CorsConfiguration c = new CorsConfiguration();
-    c.setAllowedOrigins(List.of(origin)); c.setAllowedMethods(List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS")); c.setAllowedHeaders(List.of("*"));
+    c.setAllowedOrigins(origins); c.setAllowedMethods(List.of("GET","POST","PUT","PATCH","DELETE","OPTIONS"));
+    c.setAllowedHeaders(List.of("Authorization", "Content-Type")); c.setMaxAge(3600L);
     UrlBasedCorsConfigurationSource s = new UrlBasedCorsConfigurationSource(); s.registerCorsConfiguration("/**", c); return s;
   }
 }

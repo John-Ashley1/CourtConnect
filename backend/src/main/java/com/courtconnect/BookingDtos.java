@@ -31,7 +31,7 @@ public final class BookingDtos {
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record CourtRequest(
     @NotBlank(message="Enter a court name.") @Size(max=60, message="Use 60 characters or fewer.") String courtName,
-    @NotBlank(message="Choose a sport.") String sportType,
+    @NotBlank(message="Choose a sport.") @Size(max=30, message="Choose a sport from the list.") String sportType,
     Boolean isIndoor,
     @NotNull(message="Enter a rate greater than ₱0.") @DecimalMin(value="1", message="Enter a rate of at least ₱1.")
     @DecimalMax(value="100000", message="Enter a rate of ₱100,000 or less.") @Digits(integer=6, fraction=2, message="Use at most 2 decimal places.") BigDecimal rentalRate,
@@ -42,19 +42,19 @@ public final class BookingDtos {
     @NotNull(message="Each day needs a day_of_week from 0 (Sunday) to 6 (Saturday).") @Min(value=0, message="day_of_week must be 0 (Sunday) to 6 (Saturday).")
     @Max(value=6, message="day_of_week must be 0 (Sunday) to 6 (Saturday).") Integer dayOfWeek,
     boolean isOpen,
-    @NotBlank(message="Enter an opening time for every day.") String openTime,
-    @NotBlank(message="Enter a closing time for every day.") String closeTime) {}
+    @NotBlank(message="Enter an opening time for every day.") @Pattern(regexp="^[0-9]{2}:[0-9]{2}(:[0-9]{2})?$", message="Use times like 06:00:00.") String openTime,
+    @NotBlank(message="Enter a closing time for every day.") @Pattern(regexp="^[0-9]{2}:[0-9]{2}(:[0-9]{2})?$", message="Use times like 06:00:00.") String closeTime) {}
 
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record HoursRequest(@NotNull(message="Choose a slot length.") Integer slotMinutes,
-    @NotNull(message="Enter 5 to 60 minutes.") Integer paymentHoldMinutes,
+    @NotNull(message="Enter 5 to 60 minutes.") @Min(value=5, message="Enter 5 to 60 minutes.") @Max(value=60, message="Enter 5 to 60 minutes.") Integer paymentHoldMinutes,
     @NotNull @Size(min=7, max=7, message="Send the hours for all 7 days.") List<@Valid DayHours> operatingHours) {}
 
-  public record BlockRequest(String reason) {}
+  public record BlockRequest(@Size(max=40, message="Choose Maintenance or Private event.") String reason) {}
 
   /** camelCase on purpose: bookingService.holdSlots sends { courtId, slotIds }. */
   public record HoldRequest(@NotNull(message="Choose a court.") Long courtId,
-    @NotEmpty(message="Pick at least one time slot.") List<@NotNull Long> slotIds) {}
+    @NotEmpty(message="Pick at least one time slot.") @Size(max=4, message="You can book up to 4 slots at a time.") List<@NotNull Long> slotIds) {}
 
   // ---------- responses ----------
 

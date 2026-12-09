@@ -131,7 +131,7 @@ class HoursSlotsTest {
     call("PUT", "/api/courts/" + courtId + "/hours", admin, hours(45, 15, week("08:00:00", "12:00:00")))
       .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.slot_minutes").exists());
     call("PUT", "/api/courts/" + courtId + "/hours", admin, hours(60, 4, week("08:00:00", "12:00:00")))
-      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.lim").value("Enter 5 to 60 minutes."));
+      .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.payment_hold_minutes").value("Enter 5 to 60 minutes."));
     call("PUT", "/api/courts/" + courtId + "/hours", admin, hours(60, 61, week("08:00:00", "12:00:00"))).andExpect(status().isBadRequest());
     call("PUT", "/api/courts/" + courtId + "/hours", admin, hours(60, 15, week("08:00:00", "12:00:00").subList(0, 6)))
       .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Send the hours for all 7 days."));

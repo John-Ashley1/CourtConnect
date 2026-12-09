@@ -1,6 +1,7 @@
 package com.courtconnect;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import jakarta.validation.constraints.Size;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,7 +20,8 @@ public class AdminService {
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record AdminUserDto(Long userId, String fullName, String email, String phoneNo, String role, String status, Instant createdAt,
                              boolean isMe, int facilities) {}
-  public record UserChange(String role, String status) {}
+  public record UserChange(@Size(max=20, message="Choose Player, Facility Administrator or System Administrator.") String role,
+                           @Size(max=20, message="Choose ACTIVE or DEACTIVATED.") String status) {}
 
   private final UserRepository users; private final FacilityRepository facilities; private final PushService push; private final NotificationService notifications;
   public AdminService(UserRepository users, FacilityRepository facilities, PushService push, NotificationService notifications){
